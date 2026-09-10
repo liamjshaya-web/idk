@@ -21,6 +21,7 @@ from screener.fmp_client import (
     FMPError,
     get_financial_growth,
     get_key_metrics_ttm,
+    get_profile,
     get_ratios_ttm,
     screen_stocks,
 )
@@ -68,15 +69,35 @@ def build_candidate(profile: dict[str, Any]) -> StockMetrics | None:
     )
 
 
-def run(args: argparse.Namespace) -> list[StockMetrics]:
+def resolve_universe(args: argparse.Namespace) -> list[dict[str, Any]]:
+    if args.symbols:
+        symbols = [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
+        print(f"Fetching profiles for {len(symbols)} requested symbol(s)...")
+        profiles = []
+        for symbol in symbols:
+            try:
+                profile = get_profile(symbol)
+            except FMPError as exc:
+                print(f"  ! skipping {symbol}: {exc}", file=sys.stderr)
+                continue
+            if profile is None:
+                print(f"  ! no profile found for {symbol}", file=sys.stderr)
+                continue
+            profiles.append(profile)
+        return profiles
+
     print(f"Fetching candidate universe (exchange={args.exchange}, sector={args.sector or 'any'})...")
-    universe = screen_stocks(
+    return screen_stocks(
         sector=args.sector,
         exchange=args.exchange,
         market_cap_more_than=args.min_market_cap,
         limit=args.limit,
     )
-    print(f"  {len(universe)} candidates returned by stock-screener")
+
+
+def run(args: argparse.Namespace) -> list[StockMetrics]:
+    universe = resolve_universe(args)
+    print(f"  {len(universe)} candidates to score")
 
     candidates: list[StockMetrics] = []
     for i, profile in enumerate(universe, start=1):
@@ -138,6 +159,12 @@ def write_outputs(ranked: list[StockMetrics], output_dir: Path) -> None:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument(
+        "--symbols",
+        default=None,
+        help="Comma-separated tickers to score against each other, e.g. ORCL,MSFT,SAP,IBM. "
+        "Bypasses the universe screen. Scores are percentile ranks within this list, so pass peers, not one ticker.",
+    )
     parser.add_argument("--sector", default=None, help="FMP sector filter, e.g. Technology, Healthcare")
     parser.add_argument("--exchange", default="NASDAQ,NYSE", help="Comma-separated exchanges")
     parser.add_argument("--min-market-cap", type=float, default=2_000_000_000, help="Minimum market cap in USD")
@@ -153,6 +180,13 @@ def main() -> None:
     if not ranked:
         print("No candidates scored — check your filters or API key.", file=sys.stderr)
         sys.exit(1)
+    if len(ranked) < 3:
+        print(
+            f"\nNote: only {len(ranked)} stock(s) scored. Percentile scores compare stocks "
+            "against each other, so with this few they carry little meaning — the raw metrics "
+            "(growth, margins, P/E) still do. Pass more peers via --symbols for usable scores.",
+            file=sys.stderr,
+        )
     write_outputs(ranked, Path(args.output_dir))
 
     print("\nTop 10 by composite score:")

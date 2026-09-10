@@ -70,6 +70,12 @@ def screen_stocks(
     return result if isinstance(result, list) else []
 
 
+def get_profile(symbol: str) -> dict[str, Any] | None:
+    """Company profile (name, sector, market cap, price) for a single symbol."""
+    result = _get(f"profile/{symbol}")
+    return result[0] if isinstance(result, list) and result else None
+
+
 def get_financial_growth(symbol: str) -> dict[str, Any] | None:
     """Latest annual revenue/EPS growth figures for a symbol."""
     result = _get(f"financial-growth/{symbol}", {"period": "annual", "limit": 1})

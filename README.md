@@ -23,8 +23,17 @@ python run_screener.py --sector Technology --min-market-cap 5000000000 --limit 2
 
 Options:
 
+Or score specific tickers against each other instead of screening a whole universe:
+
+```bash
+python run_screener.py --symbols ORCL,MSFT,SAP,IBM,NOW,CRM
+```
+
+Options:
+
 | Flag | Default | Description |
 |---|---|---|
+| `--symbols` | none | Comma-separated tickers to score against each other. Bypasses the universe screen. |
 | `--sector` | any | FMP sector filter, e.g. `Technology`, `Healthcare` |
 | `--exchange` | `NASDAQ,NYSE` | Comma-separated exchanges |
 | `--min-market-cap` | `2000000000` | Minimum market cap in USD |
@@ -60,7 +69,9 @@ price.
 
 Scores are relative to the screened universe, not an absolute benchmark —
 re-running with different filters changes the comparison set and therefore
-the scores. A stock missing a metric is scored on whichever metrics are
+the scores. This is why `--symbols` wants a peer group, not one ticker: a
+single stock ranked against itself scores 50 on everything. Its raw metrics
+(growth, margins, P/E) are still meaningful; the percentile scores aren't. A stock missing a metric is scored on whichever metrics are
 available (shown as `—` for the missing ones).
 
 ## Project layout
