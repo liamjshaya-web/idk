@@ -166,6 +166,20 @@ def _years_to_repay(net_debt: float | None, operating_cash_flow: float | None) -
     return net_debt / operating_cash_flow
 
 
+def _price_path(price: float | None, pe: float, target_pe: float) -> str:
+    """How this stock could become reasonably priced: a modest pullback, or earnings
+    growing into the price. Quoting a target price only helps when the implied drop is
+    plausible - 'wait for an 86% crash' is arithmetic, not advice."""
+    drop = 1 - target_pe / pe
+    if price and drop < 0.40:
+        return f"A pullback toward a P/E of {target_pe:.0f} (roughly ${price * target_pe / pe:,.0f} a share) with the business unchanged"
+    growth_needed = pe / target_pe
+    return (
+        f"Earnings growing into the price: profit would need to roughly {growth_needed:.0f}x "
+        f"to justify today's price at a P/E of {target_pe:.0f}. Watch whether each quarter moves toward that"
+    )
+
+
 def _red_flags(report: dict[str, Any]) -> list[dict[str, str]]:
     flags: list[dict[str, str]] = []
     years = report["years"]
@@ -366,12 +380,10 @@ def _verdict(report: dict[str, Any]) -> dict[str, Any]:
         price_score += 1; likes.append(f"Reasonably priced: P/E of {pe:.0f}")
     elif pe < 40:
         price_score -= 1; worries.append(f"Pricey: P/E of {pe:.0f}, so the growth has to keep coming")
-        if price:
-            change_mind.append(f"A pullback toward a P/E of 25 (roughly ${price * 25 / pe:,.0f} a share) with the business unchanged")
+        change_mind.append(_price_path(price, pe, 25))
     else:
         price_score -= 2; worries.append(f"Very expensive: P/E of {pe:.0f}, so a lot of good news is already in the price")
-        if price:
-            change_mind.append(f"A pullback toward a P/E of 30 (roughly ${price * 30 / pe:,.0f} a share) with the business unchanged")
+        change_mind.append(_price_path(price, pe, 30))
     if peg is not None and peg > 0:
         if peg < 1:
             price_score += 1; likes.append("Growth is fast enough to justify the price (PEG under 1)")
@@ -381,6 +393,15 @@ def _verdict(report: dict[str, Any]) -> dict[str, Any]:
     r1 = ret.get("1y")
     if r1 is not None and r1 > 1.0:
         price_score -= 1; worries.append(f"Up {r1:.0%} in a year. Runs like that often pause or reverse")
+
+    # A company can score badly on growth while still being financially solid. The label may
+    # still be "pass", but the reason must be the right one - "struggling" is wrong for a
+    # profitable, cash-generating business with a fortress balance sheet.
+    financially_sound = (
+        latest.get("net_income") is not None and latest["net_income"] > 0
+        and fcf is not None and fcf > 0
+        and (net_debt is None or net_debt <= 0 or (repay is not None and repay != float("inf") and repay <= 2))
+    )
 
     if latest.get("net_income") is not None and latest["net_income"] < 0 and fcf is not None and fcf < 0:
         label, headline = "I'd pass", "It's losing money and burning cash. Until both turn around, this is a bet on a story, not a business."
@@ -400,6 +421,22 @@ def _verdict(report: dict[str, Any]) -> dict[str, Any]:
         else:
             headline = "The business is okay but not special, and the price doesn't leave much room for error."
         change_mind.append("A cheaper price, or a clear pickup in sales and profit growth")
+    elif financially_sound and price_score <= -2:
+        label = "I'd pass at this price"
+        headline = (
+            "The company itself is solid — profitable, generating cash, and not in debt trouble. "
+            "The problem is entirely what you'd pay for it: the price already assumes years of growth "
+            "that the recent numbers aren't delivering. Good company, bad entry point."
+        )
+        change_mind.append("Growth restarting — a couple of quarters of rising sales and profit would change the story")
+    elif financially_sound:
+        label = "I'd hold off"
+        headline = (
+            "Financially sound — it makes money, generates cash, and carries no debt problem — but growth "
+            "has stalled, and that's what you'd be buying it for. I'd wait for evidence the business is "
+            "moving again."
+        )
+        change_mind.append("Sales and profit growing again for two or more quarters")
     else:
         label, headline = "I'd pass", "The numbers show a struggling business. There are easier places to put money."
         change_mind.append("Sales and profit growing again, with positive free cash flow")
