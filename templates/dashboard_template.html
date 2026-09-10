@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Growth & Profitability Screener</title>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --surface-1:      #fcfcfb;
+    --page:           #f9f9f7;
+    --text-primary:   #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted:     #898781;
+    --gridline:       #e1e0d9;
+    --baseline:       #c3c2b7;
+    --border:         rgba(11,11,11,0.10);
+    --series-1:       #2a78d6;
+    --deemph:         #c3c2b7;
+    --success:        #006300;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --surface-1:      #1a1a19;
+      --page:           #0d0d0d;
+      --text-primary:   #ffffff;
+      --text-secondary: #c3c2b7;
+      --text-muted:     #898781;
+      --gridline:       #2c2c2a;
+      --baseline:       #383835;
+      --border:         rgba(255,255,255,0.10);
+      --series-1:       #3987e5;
+      --deemph:         #383835;
+      --success:        #0ca30c;
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --surface-1:      #1a1a19;
+    --page:           #0d0d0d;
+    --text-primary:   #ffffff;
+    --text-secondary: #c3c2b7;
+    --text-muted:     #898781;
+    --gridline:       #2c2c2a;
+    --baseline:       #383835;
+    --border:         rgba(255,255,255,0.10);
+    --series-1:       #3987e5;
+    --deemph:         #383835;
+    --success:        #0ca30c;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--page);
+    color: var(--text-primary);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 32px 20px 64px; }
+
+  header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 24px; flex-wrap: wrap; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .subtitle { color: var(--text-secondary); font-size: 14px; margin: 0; }
+  .theme-toggle {
+    border: 1px solid var(--border); background: var(--surface-1); color: var(--text-secondary);
+    border-radius: 6px; padding: 6px 12px; font-size: 13px; cursor: pointer;
+  }
+
+  .filter-bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 24px; }
+  .filter-bar select, .filter-bar input {
+    border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary);
+    border-radius: 6px; padding: 7px 10px; font-size: 13px; font-family: inherit;
+  }
+  .filter-bar label { font-size: 12px; color: var(--text-muted); margin-right: 4px; }
+  .result-count { font-size: 13px; color: var(--text-muted); margin-left: auto; }
+
+  .stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 24px; }
+  .stat-tile {
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px;
+  }
+  .stat-label { font-size: 12px; color: var(--text-muted); margin-bottom: 6px; }
+  .stat-value { font-size: 24px; font-weight: 600; }
+  .stat-value.small { font-size: 16px; font-weight: 600; }
+
+  .card {
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px;
+    padding: 20px; margin-bottom: 24px;
+  }
+  .card h2 { font-size: 15px; margin: 0 0 2px; }
+  .card .hint { font-size: 12px; color: var(--text-muted); margin: 0 0 12px; }
+
+  .legend { display: flex; gap: 16px; align-items: center; margin-bottom: 12px; }
+  .legend-item { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); }
+  .legend-swatch { width: 10px; height: 10px; border-radius: 50%; }
+
+  svg text { fill: var(--text-muted); font-size: 11px; font-family: inherit; }
+  .axis-label { fill: var(--text-secondary); font-size: 12px; }
+  .gridline { stroke: var(--gridline); stroke-width: 1; }
+  .baseline { stroke: var(--baseline); stroke-width: 1; }
+  .dot-hit { fill: transparent; cursor: pointer; }
+  .dot-mark { pointer-events: none; }
+  .dot-label { fill: var(--text-secondary); font-size: 11px; font-weight: 600; pointer-events: none; }
+
+  #tooltip {
+    position: fixed; pointer-events: none; z-index: 20; display: none;
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 12px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.15); min-width: 180px;
+  }
+  #tooltip .tt-symbol { font-weight: 700; font-size: 13px; }
+  #tooltip .tt-company { color: var(--text-secondary); margin-bottom: 6px; }
+  #tooltip .tt-row { display: flex; justify-content: space-between; gap: 16px; padding: 1px 0; }
+  #tooltip .tt-row .k { color: var(--text-muted); }
+  #tooltip .tt-row .v { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: right; padding: 8px 10px; border-bottom: 1px solid var(--gridline); font-variant-numeric: tabular-nums; }
+  th:first-child, td:first-child, th:nth-child(2), td:nth-child(2), th:nth-child(3), td:nth-child(3) { text-align: left; font-variant-numeric: normal; }
+  th { color: var(--text-muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.02em; cursor: pointer; user-select: none; white-space: nowrap; }
+  th.sorted { color: var(--text-primary); }
+  tbody tr:hover { background: var(--gridline); }
+  td.symbol { font-weight: 700; }
+  td.na { color: var(--text-muted); }
+  td.score { font-weight: 600; }
+
+  footer { font-size: 12px; color: var(--text-muted); text-align: center; margin-top: 32px; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Growth &amp; Profitability Screener</h1>
+        <p class="subtitle" id="subtitle">Ranked by composite score across revenue/EPS growth and margin/ROE profitability</p>
+      </div>
+      <button class="theme-toggle" id="theme-toggle" type="button">Toggle theme</button>
+    </header>
+
+    <div class="filter-bar">
+      <div>
+        <label for="sector-filter">Sector</label>
+        <select id="sector-filter"><option value="">All sectors</option></select>
+      </div>
+      <div>
+        <label for="search">Search</label>
+        <input id="search" type="text" placeholder="Symbol or company">
+      </div>
+      <span class="result-count" id="result-count"></span>
+    </div>
+
+    <div class="stat-row" id="stat-row"></div>
+
+    <div class="card">
+      <h2>Growth vs. profitability</h2>
+      <p class="hint">Bubble size = market cap. Blue marks the top 5 candidates by composite score.</p>
+      <div class="legend">
+        <span class="legend-item"><span class="legend-swatch" style="background: var(--series-1)"></span>Top 5 by composite score</span>
+        <span class="legend-item"><span class="legend-swatch" style="background: var(--deemph)"></span>Other candidates</span>
+      </div>
+      <svg id="scatter" width="100%" height="420" viewBox="0 0 1000 420" preserveAspectRatio="xMidYMid meet"></svg>
+    </div>
+
+    <div class="card">
+      <h2>Ranked results</h2>
+      <p class="hint">Click a column header to sort.</p>
+      <div style="overflow-x:auto">
+        <table id="results-table">
+          <thead>
+            <tr>
+              <th data-key="symbol" data-type="string">Symbol</th>
+              <th data-key="company_name" data-type="string">Company</th>
+              <th data-key="sector" data-type="string">Sector</th>
+              <th data-key="market_cap" data-type="number">Mkt Cap</th>
+              <th data-key="revenue_growth" data-type="number">Rev Growth</th>
+              <th data-key="eps_growth" data-type="number">EPS Growth</th>
+              <th data-key="net_profit_margin" data-type="number">Net Margin</th>
+              <th data-key="return_on_equity" data-type="number">ROE</th>
+              <th data-key="growth_score" data-type="number">Growth</th>
+              <th data-key="profitability_score" data-type="number">Profitability</th>
+              <th data-key="composite_score" data-type="number">Composite</th>
+            </tr>
+          </thead>
+          <tbody id="table-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <footer>Data via Financial Modeling Prep. Scores are percentile ranks within this run's candidate set, not absolute benchmarks. Not investment advice.</footer>
+  </div>
+</div>
+
+<div id="tooltip"></div>
+
+<script>
+  const DATA = __RESULTS_JSON__;
+
+  // ---------- theme toggle ----------
+  const themeToggle = document.getElementById('theme-toggle');
+  themeToggle.addEventListener('click', () => {
+    const root = document.documentElement;
+    const current = root.getAttribute('data-theme');
+    const next = current === 'dark' ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    try { localStorage.setItem('screener-theme', next); } catch (e) {}
+  });
+  try {
+    const saved = localStorage.getItem('screener-theme');
+    if (saved) document.documentElement.setAttribute('data-theme', saved);
+  } catch (e) {}
+
+  // ---------- formatting ----------
+  function fmtPct(v) {
+    if (v === null || v === undefined || isNaN(v)) return null;
+    return (v * 100).toFixed(1) + '%';
+  }
+  function fmtScore(v) {
+    if (v === null || v === undefined || isNaN(v)) return null;
+    return v.toFixed(1);
+  }
+  function fmtMoney(v) {
+    if (v === null || v === undefined || isNaN(v)) return null;
+    const abs = Math.abs(v);
+    if (abs >= 1e12) return '$' + (v / 1e12).toFixed(2) + 'T';
+    if (abs >= 1e9) return '$' + (v / 1e9).toFixed(2) + 'B';
+    if (abs >= 1e6) return '$' + (v / 1e6).toFixed(1) + 'M';
+    return '$' + v.toFixed(0);
+  }
+  function cell(v, formatter) {
+    const formatted = formatter(v);
+    return formatted === null ? '<span class="na">—</span>' : formatted;
+  }
+
+  // ---------- state ----------
+  let sortKey = 'composite_score';
+  let sortDir = -1;
+  let sectorFilter = '';
+  let searchFilter = '';
+
+  const sectors = Array.from(new Set(DATA.map(d => d.sector).filter(Boolean))).sort();
+  const sectorSelect = document.getElementById('sector-filter');
+  sectors.forEach(s => {
+    const opt = document.createElement('option');
+    opt.value = s;
+    opt.textContent = s;
+    sectorSelect.appendChild(opt);
+  });
+  sectorSelect.addEventListener('change', () => { sectorFilter = sectorSelect.value; renderAll(); });
+  document.getElementById('search').addEventListener('input', (e) => {
+    searchFilter = e.target.value.trim().toLowerCase();
+    renderAll();
+  });
+
+  function getFiltered() {
+    return DATA.filter(d => {
+      if (sectorFilter && d.sector !== sectorFilter) return false;
+      if (searchFilter) {
+        const hay = (d.symbol + ' ' + d.company_name).toLowerCase();
+        if (!hay.includes(searchFilter)) return false;
+      }
+      return true;
+    });
+  }
+
+  // ---------- stats ----------
+  function mean(nums) {
+    const valid = nums.filter(n => n !== null && n !== undefined && !isNaN(n));
+    if (!valid.length) return null;
+    return valid.reduce((a, b) => a + b, 0) / valid.length;
+  }
+
+  function renderStats(rows) {
+    const container = document.getElementById('stat-row');
+    const top = rows.slice().sort((a, b) => (b.composite_score ?? -1) - (a.composite_score ?? -1))[0];
+    const tiles = [
+      { label: 'Candidates screened', value: String(rows.length) },
+      { label: 'Avg growth score', value: fmtScore(mean(rows.map(r => r.growth_score))) ?? '—' },
+      { label: 'Avg profitability score', value: fmtScore(mean(rows.map(r => r.profitability_score))) ?? '—' },
+      { label: 'Top pick', value: top ? `${top.symbol} (${fmtScore(top.composite_score) ?? '—'})` : '—', small: true },
+    ];
+    container.innerHTML = '';
+    tiles.forEach(t => {
+      const div = document.createElement('div');
+      div.className = 'stat-tile';
+      const label = document.createElement('div');
+      label.className = 'stat-label';
+      label.textContent = t.label;
+      const value = document.createElement('div');
+      value.className = 'stat-value' + (t.small ? ' small' : '');
+      value.textContent = t.value;
+      div.appendChild(label);
+      div.appendChild(value);
+      container.appendChild(div);
+    });
+  }
+
+  // ---------- table ----------
+  function renderTable(rows) {
+    const sorted = rows.slice().sort((a, b) => {
+      const av = a[sortKey], bv = b[sortKey];
+      if (av === null || av === undefined) return 1;
+      if (bv === null || bv === undefined) return -1;
+      if (typeof av === 'string') return sortDir * av.localeCompare(bv);
+      return sortDir * (av - bv);
+    });
+
+    const tbody = document.getElementById('table-body');
+    tbody.innerHTML = '';
+    sorted.forEach(r => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td class="symbol"></td>
+        <td class="company"></td>
+        <td class="sector"></td>
+        <td>${cell(r.market_cap, fmtMoney)}</td>
+        <td>${cell(r.revenue_growth, fmtPct)}</td>
+        <td>${cell(r.eps_growth, fmtPct)}</td>
+        <td>${cell(r.net_profit_margin, fmtPct)}</td>
+        <td>${cell(r.return_on_equity, fmtPct)}</td>
+        <td class="score">${cell(r.growth_score, fmtScore)}</td>
+        <td class="score">${cell(r.profitability_score, fmtScore)}</td>
+        <td class="score">${cell(r.composite_score, fmtScore)}</td>
+      `;
+      tr.querySelector('.symbol').textContent = r.symbol;
+      tr.querySelector('.company').textContent = r.company_name;
+      tr.querySelector('.sector').textContent = r.sector;
+      tbody.appendChild(tr);
+    });
+
+    document.querySelectorAll('th[data-key]').forEach(th => {
+      th.classList.toggle('sorted', th.dataset.key === sortKey);
+    });
+  }
+
+  document.querySelectorAll('th[data-key]').forEach(th => {
+    th.addEventListener('click', () => {
+      const key = th.dataset.key;
+      if (sortKey === key) {
+        sortDir *= -1;
+      } else {
+        sortKey = key;
+        sortDir = th.dataset.type === 'string' ? 1 : -1;
+      }
+      renderTable(getFiltered());
+    });
+  });
+
+  // ---------- chart ----------
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const margin = { top: 16, right: 24, bottom: 44, left: 52 };
+  const chartW = 1000, chartH = 420;
+  const innerW = chartW - margin.left - margin.right;
+  const innerH = chartH - margin.top - margin.bottom;
+
+  function renderChart(rows) {
+    const svg = document.getElementById('scatter');
+    svg.innerHTML = '';
+    const plottable = rows.filter(r => r.growth_score !== null && r.profitability_score !== null);
+    if (!plottable.length) return;
+
+    const g = document.createElementNS(svgNS, 'g');
+    g.setAttribute('transform', `translate(${margin.left},${margin.top})`);
+    svg.appendChild(g);
+
+    const xScale = v => (v / 100) * innerW;
+    const yScale = v => innerH - (v / 100) * innerH;
+
+    const caps = plottable.map(r => r.market_cap).filter(v => v !== null && v !== undefined);
+    const minCap = caps.length ? Math.min(...caps) : 1;
+    const maxCap = caps.length ? Math.max(...caps) : 1;
+    function radius(cap) {
+      if (!cap || maxCap === minCap) return 8;
+      const t = (Math.sqrt(cap) - Math.sqrt(minCap)) / (Math.sqrt(maxCap) - Math.sqrt(minCap));
+      return 5 + t * 17;
+    }
+
+    // gridlines at 0/25/50/75/100
+    [0, 25, 50, 75, 100].forEach(v => {
+      const y = yScale(v);
+      const line = document.createElementNS(svgNS, 'line');
+      line.setAttribute('x1', 0); line.setAttribute('x2', innerW);
+      line.setAttribute('y1', y); line.setAttribute('y2', y);
+      line.setAttribute('class', v === 0 ? 'baseline' : 'gridline');
+      g.appendChild(line);
+
+      const label = document.createElementNS(svgNS, 'text');
+      label.setAttribute('x', -8); label.setAttribute('y', y + 4);
+      label.setAttribute('text-anchor', 'end');
+      label.textContent = v;
+      g.appendChild(label);
+    });
+    [0, 25, 50, 75, 100].forEach(v => {
+      const x = xScale(v);
+      const label = document.createElementNS(svgNS, 'text');
+      label.setAttribute('x', x); label.setAttribute('y', innerH + 18);
+      label.setAttribute('text-anchor', 'middle');
+      label.textContent = v;
+      g.appendChild(label);
+    });
+
+    const xAxisLabel = document.createElementNS(svgNS, 'text');
+    xAxisLabel.setAttribute('class', 'axis-label');
+    xAxisLabel.setAttribute('x', innerW / 2); xAxisLabel.setAttribute('y', innerH + 36);
+    xAxisLabel.setAttribute('text-anchor', 'middle');
+    xAxisLabel.textContent = 'Growth score →';
+    g.appendChild(xAxisLabel);
+
+    const yAxisLabel = document.createElementNS(svgNS, 'text');
+    yAxisLabel.setAttribute('class', 'axis-label');
+    yAxisLabel.setAttribute('transform', `translate(${-margin.left + 14}, ${innerH / 2}) rotate(-90)`);
+    yAxisLabel.setAttribute('text-anchor', 'middle');
+    yAxisLabel.textContent = 'Profitability score →';
+    g.appendChild(yAxisLabel);
+
+    const top5Symbols = new Set(
+      plottable.slice().sort((a, b) => (b.composite_score ?? -1) - (a.composite_score ?? -1))
+        .slice(0, 5).map(r => r.symbol)
+    );
+
+    const tooltip = document.getElementById('tooltip');
+
+    plottable.forEach(r => {
+      const cx = xScale(r.growth_score);
+      const cy = yScale(r.profitability_score);
+      const rad = radius(r.market_cap);
+      const isTop = top5Symbols.has(r.symbol);
+      const color = isTop ? 'var(--series-1)' : 'var(--deemph)';
+
+      const mark = document.createElementNS(svgNS, 'circle');
+      mark.setAttribute('class', 'dot-mark');
+      mark.setAttribute('cx', cx); mark.setAttribute('cy', cy); mark.setAttribute('r', rad);
+      mark.setAttribute('fill', color);
+      mark.setAttribute('fill-opacity', isTop ? '0.85' : '0.55');
+      mark.setAttribute('stroke', 'var(--surface-1)');
+      mark.setAttribute('stroke-width', '2');
+      g.appendChild(mark);
+
+      if (isTop) {
+        const label = document.createElementNS(svgNS, 'text');
+        label.setAttribute('class', 'dot-label');
+        label.setAttribute('x', cx + rad + 4);
+        label.setAttribute('y', cy + 4);
+        label.textContent = r.symbol;
+        g.appendChild(label);
+      }
+
+      const hit = document.createElementNS(svgNS, 'circle');
+      hit.setAttribute('class', 'dot-hit');
+      hit.setAttribute('cx', cx); hit.setAttribute('cy', cy);
+      hit.setAttribute('r', Math.max(rad, 12));
+      hit.setAttribute('tabindex', '0');
+      hit.addEventListener('pointermove', (evt) => showTooltip(evt, r));
+      hit.addEventListener('pointerleave', hideTooltip);
+      hit.addEventListener('focus', (evt) => showTooltip(evt, r));
+      hit.addEventListener('blur', hideTooltip);
+      g.appendChild(hit);
+    });
+
+    function showTooltip(evt, r) {
+      tooltip.style.display = 'block';
+      tooltip.style.left = (evt.clientX + 14) + 'px';
+      tooltip.style.top = (evt.clientY + 14) + 'px';
+      tooltip.innerHTML = '';
+
+      const symbolEl = document.createElement('div');
+      symbolEl.className = 'tt-symbol';
+      symbolEl.textContent = r.symbol;
+      const companyEl = document.createElement('div');
+      companyEl.className = 'tt-company';
+      companyEl.textContent = r.company_name;
+      tooltip.appendChild(symbolEl);
+      tooltip.appendChild(companyEl);
+
+      const rows = [
+        ['Composite', fmtScore(r.composite_score)],
+        ['Growth score', fmtScore(r.growth_score)],
+        ['Profitability score', fmtScore(r.profitability_score)],
+        ['Revenue growth', fmtPct(r.revenue_growth)],
+        ['Net margin', fmtPct(r.net_profit_margin)],
+        ['Market cap', fmtMoney(r.market_cap)],
+      ];
+      rows.forEach(([k, v]) => {
+        const row = document.createElement('div');
+        row.className = 'tt-row';
+        const kEl = document.createElement('span');
+        kEl.className = 'k';
+        kEl.textContent = k;
+        const vEl = document.createElement('span');
+        vEl.className = 'v';
+        vEl.textContent = v ?? '—';
+        row.appendChild(kEl);
+        row.appendChild(vEl);
+        tooltip.appendChild(row);
+      });
+    }
+    function hideTooltip() { tooltip.style.display = 'none'; }
+  }
+
+  function renderAll() {
+    const filtered = getFiltered();
+    document.getElementById('result-count').textContent = `${filtered.length} of ${DATA.length} candidates`;
+    renderStats(filtered);
+    renderChart(filtered);
+    renderTable(filtered);
+  }
+
+  renderAll();
+</script>
+</body>
+</html>
