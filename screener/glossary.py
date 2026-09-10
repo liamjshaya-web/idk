@@ -51,6 +51,12 @@ GLOSSARY = {
         "How much faster (or slower) sales are than the year before. 15% means sales grew 15% year over year. "
         "Fast growth is exciting, but check whether profit is growing too.",
     ),
+    "net_income_growth": (
+        "Profit growth",
+        "How much net income changed versus the year before. Big swings are normal here: profit is a "
+        "small slice of sales, so a modest change in costs can move it a lot. Look at the trend over "
+        "several years, not one number.",
+    ),
     "eps_growth": (
         "EPS growth",
         "How much profit-per-share grew compared to the year before. This is often what the stock price "
@@ -60,7 +66,8 @@ GLOSSARY = {
         "P/E ratio (price to earnings)",
         "How many years of current profit you're paying for. A P/E of 25 means you pay $25 for every $1 of "
         "annual profit. Higher means the market expects big growth (or the stock is expensive). Compare it "
-        "to similar companies, not across industries. Negative or missing means the company isn't profitable.",
+        "to similar companies, not across industries. A negative P/E means the company isn't profitable; "
+        "a missing one means the data wasn't available.",
     ),
     "peg_ratio": (
         "PEG ratio",
@@ -91,6 +98,12 @@ GLOSSARY = {
         "Net debt",
         "Debt minus cash. Positive means it owes more than it has. Negative means it has more cash than "
         "debt, which is very safe.",
+    ),
+    "years_to_repay": (
+        "Years to repay debt",
+        "Net debt divided by the cash the business generates in a year. Roughly how long it would take "
+        "to pay off everything it owes if every dollar of operating cash went to debt. Under 2 years is "
+        "comfortable; over 4 is heavy. It's a quick way to judge whether the debt is a nuisance or a threat.",
     ),
     "debt_to_equity": (
         "Debt to equity",
@@ -137,5 +150,14 @@ GLOSSARY = {
         "Red flags",
         "Warning signs pulled automatically from the numbers. None of these mean 'don't buy' on their own, "
         "but each one deserves a closer look before you put money in.",
+    ),
+    "verdict": (
+        "How the verdict is decided",
+        "Two scores. The business earns points for growing sales, strong margins, real cash generation, a "
+        "good return on equity, low debt, and buybacks, and loses points for the opposite. The price earns "
+        "points for a reasonable P/E and PEG and loses them for an expensive one or a huge one-year run-up. "
+        "The label comes from the two together: a strong business at a fair price is a buy; a strong business "
+        "at a high price is 'wait'; a weak business is a pass. It only sees the numbers. It can't see product "
+        "quality, competition, management, lawsuits, or news, so treat it as a starting point.",
     ),
 }

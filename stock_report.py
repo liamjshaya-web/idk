@@ -53,6 +53,9 @@ def main() -> None:
     print()
     for line in report["summary"]:
         print(f"  {line}")
+    verdict = report["verdict"]
+    print(f"\nIf it were my money: {verdict['label']} ({verdict['confidence']} confidence)")
+    print(f"  {verdict['headline']}")
     if report["unavailable"]:
         print("\nSome data was not available (often a plan limit on the FMP free tier):", file=sys.stderr)
         for item in report["unavailable"]:

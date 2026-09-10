@@ -49,6 +49,20 @@ def _pct_change(new: float | None, old: float | None) -> float | None:
     return (new - old) / abs(old)
 
 
+def _money(value: float | None) -> str:
+    if value is None:
+        return "n/a"
+    sign = "-" if value < 0 else ""
+    value = abs(value)
+    if value >= 1e12:
+        return f"{sign}${value / 1e12:.2f}T"
+    if value >= 1e9:
+        return f"{sign}${value / 1e9:.1f}B"
+    if value >= 1e6:
+        return f"{sign}${value / 1e6:.0f}M"
+    return f"{sign}${value:,.0f}"
+
+
 def _safe(fetch, label: str, unavailable: list[str]):
     try:
         return fetch()
@@ -91,8 +105,13 @@ def _merge_years(
         row = slot(s)
         if row is None:
             continue
-        row["total_debt"] = _first(s, ["totalDebt", "netDebt"])
-        row["cash"] = _first(s, ["cashAndCashEquivalents", "cashAndShortTermInvestments"])
+        total_debt = _num(s.get("totalDebt"))
+        if total_debt is None:
+            long_term, short_term = _num(s.get("longTermDebt")), _num(s.get("shortTermDebt"))
+            if long_term is not None or short_term is not None:
+                total_debt = (long_term or 0.0) + (short_term or 0.0)
+        row["total_debt"] = total_debt
+        row["cash"] = _first(s, ["cashAndShortTermInvestments", "cashAndCashEquivalents"])
         row["equity"] = _first(s, ["totalStockholdersEquity", "totalEquity"])
 
     return [by_year[y] for y in sorted(by_year)]
@@ -106,9 +125,12 @@ def _price_returns(history: list[dict[str, Any]]) -> tuple[dict[str, float | Non
 
     latest_date_str, latest_close = closes[-1]
     latest_date = date.fromisoformat(latest_date_str)
+    first_date_str = closes[0][0]
 
     def close_on_or_before(target: date) -> float | None:
         target_str = target.isoformat()
+        if target_str < first_date_str:
+            return None  # history doesn't reach back that far; don't fake it with the earliest close
         best = None
         for d, c in closes:
             if d <= target_str:
@@ -127,18 +149,21 @@ def _price_returns(history: list[dict[str, Any]]) -> tuple[dict[str, float | Non
     for n in (1, 3, 5):
         returns[f"{n}y"] = _pct_change(latest_close, close_on_or_before(years_back(n)))
 
-    # One sample per month keeps the chart light.
-    sampled: list[dict[str, Any]] = []
-    seen_months: set[str] = set()
+    # Last trading day of each month, so the chart shows true month-end closes.
+    by_month: dict[str, dict[str, Any]] = {}
     for d, c in closes:
-        month = d[:7]
-        if month not in seen_months:
-            seen_months.add(month)
-            sampled.append({"date": d, "close": c})
-    if sampled and sampled[-1]["date"] != latest_date_str:
-        sampled.append({"date": latest_date_str, "close": latest_close})
+        by_month[d[:7]] = {"date": d, "close": c}
+    sampled = [by_month[m] for m in sorted(by_month)]
 
     return returns, sampled
+
+
+def _years_to_repay(net_debt: float | None, operating_cash_flow: float | None) -> float | None:
+    if net_debt is None or net_debt <= 0:
+        return None
+    if operating_cash_flow is None or operating_cash_flow <= 0:
+        return float("inf")
+    return net_debt / operating_cash_flow
 
 
 def _red_flags(report: dict[str, Any]) -> list[dict[str, str]]:
@@ -149,34 +174,37 @@ def _red_flags(report: dict[str, Any]) -> list[dict[str, str]]:
     g = report["growth"]
     v = report["valuation"]
     b = report["balance"]
+    span = (latest.get("year") - years[0]["year"]) if len(years) > 1 else 0
 
     if g.get("revenue_growth") is not None and g["revenue_growth"] < 0:
-        flags.append({"title": "Sales are shrinking", "detail": f"Revenue fell {abs(g['revenue_growth']):.1%} last year. Growing companies usually don't do that."})
+        flags.append({"title": "Sales are shrinking", "detail": f"Revenue fell {abs(g['revenue_growth']):.1%} last year. Healthy companies usually grow; find out why this one didn't."})
     if latest.get("net_income") is not None and latest["net_income"] < 0:
-        flags.append({"title": "Losing money", "detail": "Net income was negative last year. The company spent more than it made."})
+        flags.append({"title": "Losing money", "detail": f"It lost {_money(abs(latest['net_income']))} last year after all expenses. Some young companies do this on purpose while growing; mature ones shouldn't."})
     if latest.get("free_cash_flow") is not None and latest["free_cash_flow"] < 0:
-        flags.append({"title": "Burning cash", "detail": "Free cash flow was negative. It needed outside money (debt or new shares) to keep going."})
+        flags.append({"title": "Negative free cash flow", "detail": f"After paying to run and expand the business, it spent {_money(abs(latest['free_cash_flow']))} more cash than it brought in. It covered the gap from savings, borrowing, or issuing shares. Fine for a year of heavy investment; a problem if it keeps happening."})
     if (
         latest.get("net_income") is not None and prior.get("net_income") is not None
         and latest.get("operating_cash_flow") is not None and prior.get("operating_cash_flow") is not None
         and latest["net_income"] > prior["net_income"] and latest["operating_cash_flow"] < prior["operating_cash_flow"]
     ):
-        flags.append({"title": "Profit up, cash down", "detail": "Reported profit rose but actual cash from operations fell. Worth checking whether the profit is real."})
-    if b.get("net_debt") is not None and b.get("cash") and b["net_debt"] > 2 * b["cash"]:
-        flags.append({"title": "Heavy debt load", "detail": f"Net debt is more than double the cash on hand ({b['net_debt']/1e9:.1f}B vs {b['cash']/1e9:.1f}B). Interest payments eat profit, and a downturn hurts more."})
+        flags.append({"title": "Profit up, cash down", "detail": "Reported profit rose but actual cash from operations fell. Accounting profit can be nudged; cash can't. Worth checking why they disagree."})
+    repay = _years_to_repay(b.get("net_debt"), latest.get("operating_cash_flow"))
+    if repay is not None and repay == float("inf"):
+        flags.append({"title": "Heavy debt, no cash flow to cover it", "detail": f"It owes {_money(b['net_debt'])} more than it holds in cash and isn't generating operating cash to pay it down."})
+    elif repay is not None and repay > 4:
+        flags.append({"title": "Heavy debt load", "detail": f"Net debt is {_money(b['net_debt'])}. At the current rate of cash generation, paying it off would take about {repay:.0f} years. Interest eats into profit, and a downturn hurts more."})
     if v.get("pe_ratio") is not None and v["pe_ratio"] > 40:
-        flags.append({"title": "Expensive vs. profit", "detail": f"P/E of {v['pe_ratio']:.0f} means you're paying {v['pe_ratio']:.0f} years of today's profit. The market expects big growth; if it doesn't come, the stock can drop hard."})
+        flags.append({"title": "Expensive vs. profit", "detail": f"A P/E of {v['pe_ratio']:.0f} means you pay ${v['pe_ratio']:.0f} for each $1 of yearly profit. The market is betting on big growth; if it doesn't arrive, the stock can drop hard."})
     shares_first = years[0].get("shares") if years else None
-    shares_last = latest.get("shares")
-    dilution = _pct_change(shares_last, shares_first)
-    if dilution is not None and dilution > 0.03:
-        flags.append({"title": "Diluting shareholders", "detail": f"Share count grew {dilution:.1%} over {len(years)} years. Each share owns a smaller piece of the company than before."})
+    dilution = _pct_change(latest.get("shares"), shares_first)
+    if dilution is not None and dilution > 0.03 and span > 0:
+        flags.append({"title": "Diluting shareholders", "detail": f"Share count grew {dilution:.1%} over {span} years. Each share now owns a smaller piece of the company."})
     r = report["range_52w"]
     price = report.get("price")
     if price and r.get("low") and r.get("high") and r["high"] > r["low"]:
         position = (price - r["low"]) / (r["high"] - r["low"])
         if position < 0.10:
-            flags.append({"title": "Near 52-week low", "detail": "The price is within 10% of its lowest point this year. Could be a bargain or a sign something's wrong. Find out which."})
+            flags.append({"title": "Near 52-week low", "detail": "The price is within 10% of its lowest point this year. Could be a bargain, could be a warning. Find out which."})
     return flags
 
 
@@ -192,29 +220,29 @@ def _summary(report: dict[str, Any]) -> list[str]:
     lines: list[str] = []
 
     if latest.get("revenue") is not None:
-        s = f"{name} brought in ${latest['revenue']/1e9:.1f}B in sales in {latest['year']}"
+        s = f"{name} brought in {_money(latest['revenue'])} in sales in {latest['year']}"
         if g.get("revenue_growth") is not None:
             direction = "up" if g["revenue_growth"] >= 0 else "down"
             s += f", {direction} {abs(g['revenue_growth']):.1%} from the year before"
         lines.append(s + ".")
     if latest.get("net_income") is not None:
         if latest["net_income"] >= 0:
-            s = f"It kept ${latest['net_income']/1e9:.1f}B of that as profit"
+            s = f"It kept {_money(latest['net_income'])} of that as profit"
             if m.get("net_margin") is not None:
                 s += f" ({m['net_margin']:.0%} of every dollar)"
         else:
-            s = f"It lost ${abs(latest['net_income'])/1e9:.1f}B"
+            s = f"It lost {_money(abs(latest['net_income']))} after all expenses"
         lines.append(s + ".")
     if latest.get("free_cash_flow") is not None:
         if latest["free_cash_flow"] >= 0:
-            lines.append(f"After paying to run and grow the business, ${latest['free_cash_flow']/1e9:.1f}B of real cash was left over (free cash flow).")
+            lines.append(f"After paying to run and grow the business, {_money(latest['free_cash_flow'])} of real cash was left over (free cash flow).")
         else:
-            lines.append(f"It burned ${abs(latest['free_cash_flow'])/1e9:.1f}B more cash than it generated.")
+            lines.append(f"After paying to run and grow the business, it spent {_money(abs(latest['free_cash_flow']))} more cash than it brought in (negative free cash flow).")
     if b.get("net_debt") is not None:
         if b["net_debt"] <= 0:
-            lines.append("It has more cash than debt, which is a strong position.")
+            lines.append("It holds more cash than debt, which is a strong position.")
         else:
-            lines.append(f"It owes ${b['net_debt']/1e9:.1f}B more than it has in cash.")
+            lines.append(f"It owes {_money(b['net_debt'])} more than it holds in cash.")
     if v.get("pe_ratio") is not None and v["pe_ratio"] > 0:
         if v["pe_ratio"] < 15:
             verdict = "cheap by most standards"
@@ -225,6 +253,8 @@ def _summary(report: dict[str, Any]) -> list[str]:
         else:
             verdict = "very expensive, so the market expects a lot of growth"
         lines.append(f"At a P/E of {v['pe_ratio']:.0f}, the stock is {verdict}.")
+    elif latest.get("net_income") is not None and latest["net_income"] < 0:
+        lines.append("There's no P/E ratio because the company isn't profitable yet.")
     if ret.get("1y") is not None:
         direction = "gained" if ret["1y"] >= 0 else "lost"
         s = f"The stock {direction} {abs(ret['1y']):.0%} over the past year"
@@ -238,6 +268,159 @@ def _summary(report: dict[str, Any]) -> list[str]:
     else:
         lines.append("No automatic red flags were triggered.")
     return lines
+
+
+def _verdict(report: dict[str, Any]) -> dict[str, Any]:
+    """A rules-based 'would I buy this' read. Two sub-scores: how good the business is,
+    and whether the price is reasonable. The label comes from the combination."""
+    years = report["years"]
+    latest = years[-1] if years else {}
+    g, m, v, b, ret = report["growth"], report["margins"], report["valuation"], report["balance"], report["returns"]
+    likes: list[str] = []
+    worries: list[str] = []
+    change_mind: list[str] = []
+    missing: list[str] = []
+    business = 0
+    price_score = 0
+
+    rg = g.get("revenue_growth")
+    if rg is None:
+        missing.append("revenue growth")
+    elif rg >= 0.10:
+        business += 2; likes.append(f"Sales are growing fast ({rg:.0%} last year)")
+    elif rg >= 0.03:
+        business += 1; likes.append(f"Sales are growing steadily ({rg:.0%} last year)")
+    elif rg < 0:
+        business -= 2; worries.append(f"Sales are shrinking ({rg:.0%} last year)")
+    else:
+        worries.append("Sales are basically flat")
+
+    eg = g.get("eps_growth")
+    if eg is not None:
+        if eg >= 0.10:
+            business += 1; likes.append(f"Profit per share is up {eg:.0%}")
+        elif eg < -0.10:
+            business -= 1; worries.append(f"Profit per share fell {abs(eg):.0%}")
+
+    nm = m.get("net_margin")
+    if nm is None:
+        missing.append("profit margin")
+    elif nm >= 0.15:
+        business += 2; likes.append(f"Keeps {nm:.0%} of every sales dollar as profit, a strong margin")
+    elif nm > 0.05:
+        business += 1; likes.append(f"Profitable, keeping {nm:.0%} of every sales dollar")
+    elif nm >= 0:
+        worries.append(f"Thin margins: only {nm:.0%} of sales becomes profit")
+    else:
+        business -= 2; worries.append("Not profitable")
+
+    fcf = latest.get("free_cash_flow")
+    if fcf is None:
+        missing.append("free cash flow")
+    elif fcf > 0:
+        business += 1
+        if g.get("fcf_growth") is not None and g["fcf_growth"] > 0:
+            likes.append(f"Generates real cash ({_money(fcf)}), and more than last year")
+        else:
+            likes.append(f"Generates real cash ({_money(fcf)} free cash flow)")
+    else:
+        business -= 2; worries.append(f"Spends more cash than it makes after investing in the business ({_money(fcf)})")
+
+    roe = v.get("roe")
+    if roe is not None and roe >= 0.15 and nm is not None and nm > 0:
+        business += 1; likes.append(f"Earns a {roe:.0%} return on shareholders' money")
+
+    net_debt = b.get("net_debt")
+    repay = _years_to_repay(net_debt, latest.get("operating_cash_flow"))
+    if net_debt is None:
+        missing.append("debt")
+    elif net_debt <= 0:
+        business += 1; likes.append("Holds more cash than debt")
+    elif repay == float("inf"):
+        business -= 2; worries.append(f"Owes {_money(net_debt)} net and isn't generating cash to pay it down")
+    elif repay > 4:
+        business -= 2; worries.append(f"Heavy debt: about {repay:.0f} years of cash flow to pay off {_money(net_debt)}")
+        change_mind.append("Debt coming down, or cash flow growing fast enough to cover it comfortably")
+    elif repay > 2:
+        business -= 1; worries.append(f"Meaningful debt: about {repay:.0f} years of cash flow to pay off")
+
+    shares_first = years[0].get("shares") if years else None
+    dilution = _pct_change(latest.get("shares"), shares_first)
+    if dilution is not None:
+        if dilution > 0.03:
+            business -= 1; worries.append(f"Share count up {dilution:.0%}, so each share owns less")
+        elif dilution < -0.03:
+            business += 1; likes.append(f"Buying back shares (count down {abs(dilution):.0%}), so each share owns more")
+
+    pe = v.get("pe_ratio")
+    peg = v.get("peg_ratio")
+    price = report.get("price")
+    if pe is None or pe <= 0:
+        if nm is not None and nm < 0:
+            price_score -= 1
+        else:
+            missing.append("P/E ratio")
+    elif pe < 15:
+        price_score += 2; likes.append(f"Cheap: P/E of {pe:.0f}")
+    elif pe < 25:
+        price_score += 1; likes.append(f"Reasonably priced: P/E of {pe:.0f}")
+    elif pe < 40:
+        price_score -= 1; worries.append(f"Pricey: P/E of {pe:.0f}, so the growth has to keep coming")
+        if price:
+            change_mind.append(f"A pullback toward a P/E of 25 (roughly ${price * 25 / pe:,.0f} a share) with the business unchanged")
+    else:
+        price_score -= 2; worries.append(f"Very expensive: P/E of {pe:.0f}, so a lot of good news is already in the price")
+        if price:
+            change_mind.append(f"A pullback toward a P/E of 30 (roughly ${price * 30 / pe:,.0f} a share) with the business unchanged")
+    if peg is not None and peg > 0:
+        if peg < 1:
+            price_score += 1; likes.append("Growth is fast enough to justify the price (PEG under 1)")
+        elif peg > 2.5:
+            price_score -= 1; worries.append("The price has run ahead of the growth (PEG over 2.5)")
+
+    r1 = ret.get("1y")
+    if r1 is not None and r1 > 1.0:
+        price_score -= 1; worries.append(f"Up {r1:.0%} in a year. Runs like that often pause or reverse")
+
+    if latest.get("net_income") is not None and latest["net_income"] < 0 and fcf is not None and fcf < 0:
+        label, headline = "I'd pass", "It's losing money and burning cash. Until both turn around, this is a bet on a story, not a business."
+        change_mind.append("Two straight years of positive free cash flow")
+    elif business >= 4 and price_score >= 0:
+        label, headline = "I'd buy", "A strong business at a fair price. That combination is rare, and it's what you want."
+    elif business >= 4:
+        label, headline = "Good company, wrong price", "The business is strong, but you'd be paying up for it. I'd put it on a watchlist and wait for a better entry."
+    elif business >= 1 and price_score >= 1:
+        label, headline = "Maybe, as a small position", "A decent business that isn't overpriced. Nothing exciting, nothing alarming."
+    elif business >= 1:
+        label = "I'd hold off"
+        if likes and price_score <= -2:
+            headline = "There are real strengths here, but the drags (see the worries) plus a very high price leave no room for error. I'd wait for one of those to improve."
+        elif likes and worries:
+            headline = "Strengths and weaknesses roughly cancel out, and the price doesn't compensate you for the risk. Watch it; don't buy it yet."
+        else:
+            headline = "The business is okay but not special, and the price doesn't leave much room for error."
+        change_mind.append("A cheaper price, or a clear pickup in sales and profit growth")
+    else:
+        label, headline = "I'd pass", "The numbers show a struggling business. There are easier places to put money."
+        change_mind.append("Sales and profit growing again, with positive free cash flow")
+
+    if not change_mind:
+        change_mind.append("A sharp change in sales, profit, or cash flow in the next report")
+
+    key_missing = [k for k in missing if k in ("revenue growth", "profit margin", "free cash flow", "P/E ratio")]
+    confidence = "high" if not key_missing else ("medium" if len(key_missing) == 1 else "low")
+
+    return {
+        "label": label,
+        "headline": headline,
+        "likes": likes,
+        "worries": worries,
+        "change_mind": change_mind,
+        "confidence": confidence,
+        "missing": missing,
+        "business_score": business,
+        "price_score": price_score,
+    }
 
 
 def build_report(symbol: str, years: int = 5) -> dict[str, Any]:
@@ -272,7 +455,14 @@ def build_report(symbol: str, years: int = 5) -> dict[str, Any]:
         lo, _, hi = range_str.partition("-")
         range_low, range_high = _num(lo), _num(hi)
 
+    price = _num(profile.get("price"))
     returns, price_history = _price_returns(history)
+
+    dividend_yield = _first(ratios, ["dividendYielTTM", "dividendYieldTTM"])
+    if dividend_yield is None and price:
+        last_div = _num(profile.get("lastDiv"))
+        if last_div is not None:
+            dividend_yield = last_div / price
 
     estimates = []
     for e in estimates_raw:
@@ -298,11 +488,11 @@ def build_report(symbol: str, years: int = 5) -> dict[str, Any]:
         "sector": profile.get("sector") or "Unknown",
         "industry": profile.get("industry") or "",
         "description": profile.get("description") or "",
-        "price": _num(profile.get("price")),
+        "price": price,
         "market_cap": _num(profile.get("mktCap")),
         "beta": _num(profile.get("beta")),
         "range_52w": {"low": range_low, "high": range_high},
-        "dividend_yield": _first(ratios, ["dividendYielTTM", "dividendYieldTTM"]),
+        "dividend_yield": dividend_yield,
         "shares_outstanding": latest.get("shares"),
         "years": year_rows,
         "growth": {
@@ -327,6 +517,7 @@ def build_report(symbol: str, years: int = 5) -> dict[str, Any]:
             "cash": cash,
             "net_debt": (total_debt - cash) if total_debt is not None and cash is not None else None,
             "debt_to_equity": (total_debt / equity) if total_debt is not None and equity else None,
+            "years_to_repay": None,
         },
         "returns": returns,
         "price_history": price_history,
@@ -334,6 +525,9 @@ def build_report(symbol: str, years: int = 5) -> dict[str, Any]:
         "unavailable": unavailable,
         "glossary": {key: {"term": term, "explanation": text} for key, (term, text) in GLOSSARY.items()},
     }
+    repay = _years_to_repay(report["balance"]["net_debt"], latest.get("operating_cash_flow"))
+    report["balance"]["years_to_repay"] = None if repay is None or repay == float("inf") else repay
     report["red_flags"] = _red_flags(report)
     report["summary"] = _summary(report)
+    report["verdict"] = _verdict(report)
     return report

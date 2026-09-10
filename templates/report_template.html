@@ -11,7 +11,7 @@
     --text-primary: #0b0b0b; --text-secondary: #52514e; --text-muted: #898781;
     --gridline: #e1e0d9; --baseline: #c3c2b7; --border: rgba(11,11,11,0.10);
     --series-1: #2a78d6; --series-2: #eb6834; --neg: #e34948; --deemph: #c3c2b7;
-    --flag-bg: rgba(227,73,72,0.07); --explain-bg: rgba(42,120,214,0.07);
+    --flag-bg: rgba(227,73,72,0.07); --explain-bg: rgba(42,120,214,0.07); --success: #006300;
   }
   @media (prefers-color-scheme: dark) {
     :root:where(:not([data-theme="light"])) .viz-root {
@@ -20,7 +20,7 @@
       --text-primary: #ffffff; --text-secondary: #c3c2b7; --text-muted: #898781;
       --gridline: #2c2c2a; --baseline: #383835; --border: rgba(255,255,255,0.10);
       --series-1: #3987e5; --series-2: #d95926; --neg: #e66767; --deemph: #383835;
-      --flag-bg: rgba(230,103,103,0.10); --explain-bg: rgba(57,135,229,0.12);
+      --flag-bg: rgba(230,103,103,0.10); --explain-bg: rgba(57,135,229,0.12); --success: #0ca30c;
     }
   }
   :root[data-theme="dark"] .viz-root {
@@ -29,7 +29,7 @@
     --text-primary: #ffffff; --text-secondary: #c3c2b7; --text-muted: #898781;
     --gridline: #2c2c2a; --baseline: #383835; --border: rgba(255,255,255,0.10);
     --series-1: #3987e5; --series-2: #d95926; --neg: #e66767; --deemph: #383835;
-    --flag-bg: rgba(230,103,103,0.10); --explain-bg: rgba(57,135,229,0.12);
+    --flag-bg: rgba(230,103,103,0.10); --explain-bg: rgba(57,135,229,0.12); --success: #0ca30c;
   }
 
   * { box-sizing: border-box; }
@@ -106,6 +106,20 @@
   #tooltip .tt-row .k { color: var(--text-muted); }
   #tooltip .tt-row .v { font-weight: 600; font-variant-numeric: tabular-nums; }
 
+  .card h3 { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; margin: 16px 0 6px; font-weight: 600; }
+  .verdict-label { font-size: 30px; font-weight: 700; margin: 6px 0 4px; }
+  .verdict-label.buy { color: var(--success); }
+  .verdict-label.pass { color: var(--neg); }
+  .verdict-label.hold { color: var(--text-secondary); }
+  .verdict-headline { font-size: 16px; line-height: 1.55; margin: 0 0 4px; max-width: 760px; }
+  .verdict-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 700px) { .verdict-cols { grid-template-columns: 1fr; } }
+  .verdict-cols ul, .verdict-change { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.6; }
+  .verdict-cols li, .verdict-change li { margin-bottom: 2px; }
+  .verdict-empty { font-size: 14px; color: var(--text-muted); }
+  .confidence { display: inline-block; font-size: 11px; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-secondary); margin-left: 8px; vertical-align: middle; }
+  .verdict-note { font-size: 13px; color: var(--text-secondary); line-height: 1.5; border-top: 1px solid var(--gridline); padding-top: 12px; margin: 16px 0 0; }
+  .read-more { background: none; border: none; color: var(--series-1); font-size: 13px; cursor: pointer; padding: 0; font-family: inherit; }
   .unavail { font-size: 12px; color: var(--text-muted); margin-top: 12px; }
   footer { font-size: 12px; color: var(--text-muted); text-align: center; margin-top: 32px; line-height: 1.5; }
 </style>
@@ -202,7 +216,22 @@
     <div class="unavail" id="unavail"></div>
   </div>
 
-  <footer>Data via Financial Modeling Prep. Red flags and the plain-English summary are generated from simple rules, not judgment. This is a research aid, not investment advice.</footer>
+  <div class="card" id="verdict-card">
+    <h2>If it were my money <button class="qbtn" data-explain="verdict" type="button">?</button></h2>
+    <div class="explain" data-explain-for="verdict"></div>
+    <p class="hint">A straight answer from the numbers, the way I'd say it if you asked me across the table.</p>
+    <div class="verdict-label" id="v-label"></div>
+    <p class="verdict-headline" id="v-headline"></p>
+    <div class="verdict-cols">
+      <div><h3>What I like</h3><ul id="v-likes"></ul></div>
+      <div><h3>What worries me</h3><ul id="v-worries"></ul></div>
+    </div>
+    <h3>What would change my mind</h3>
+    <ul class="verdict-change" id="v-change"></ul>
+    <p class="verdict-note" id="v-note"></p>
+  </div>
+
+  <footer>Data via Financial Modeling Prep. The summary, red flags, and verdict are generated from rules applied to the numbers, not judgment, and they can't see product quality, competition, management, or news. This is a research aid, not investment advice.</footer>
 </div></div>
 <div id="tooltip"></div>
 
@@ -286,8 +315,17 @@ document.getElementById('h-name').textContent = R.company_name;
 document.getElementById('h-sector').textContent = [R.sector, R.industry].filter(Boolean).join(' · ');
 document.getElementById('h-price').textContent = isNum(R.price) ? '$' + R.price.toFixed(2) : dash;
 document.getElementById('h-cap').textContent = isNum(R.market_cap) ? 'Market cap ' + money(R.market_cap) : '';
-const descCut = R.description.length > 420 ? R.description.slice(0, 420).replace(/\s+\S*$/, '') + '…' : R.description;
-document.getElementById('h-desc').textContent = descCut;
+const descEl = document.getElementById('h-desc');
+if (R.description.length > 420) {
+  const short = R.description.slice(0, 420).replace(/\s+\S*$/, '') + '… ';
+  const btn = document.createElement('button'); btn.className = 'read-more'; btn.type = 'button'; btn.textContent = 'Read more';
+  let expanded = false;
+  const render = () => { descEl.textContent = expanded ? R.description + ' ' : short; btn.textContent = expanded ? 'Show less' : 'Read more'; descEl.appendChild(btn); };
+  btn.addEventListener('click', () => { expanded = !expanded; render(); });
+  render();
+} else {
+  descEl.textContent = R.description;
+}
 
 // ---------- summary ----------
 const ul = document.getElementById('summary');
@@ -323,29 +361,33 @@ if (isNum(pos)) {
   rangeTile.appendChild(track); rangeTile.appendChild(ends);
 }
 snap.appendChild(rangeTile);
-snap.appendChild(tile('Dividend yield', isNum(R.dividend_yield) ? pct(R.dividend_yield, 2) : '0%', 'dividend_yield', isNum(R.dividend_yield) && R.dividend_yield > 0 ? 'Paid to you yearly' : 'No dividend'));
+snap.appendChild(tile('Dividend yield', isNum(R.dividend_yield) ? pct(R.dividend_yield, 2) : dash, 'dividend_yield', !isNum(R.dividend_yield) ? 'Not available' : R.dividend_yield > 0 ? 'Paid to you yearly' : 'No dividend'));
 snap.appendChild(tile('Beta', isNum(R.beta) ? R.beta.toFixed(2) : dash, 'beta', isNum(R.beta) ? (R.beta > 1.3 ? 'Swings harder than the market' : R.beta < 0.8 ? 'Calmer than the market' : 'Moves roughly with the market') : ''));
 const yrs = R.years, last = yrs[yrs.length - 1] || {}, first = yrs[0] || {};
-const dil = isNum(last.shares) && isNum(first.shares) && first.shares ? (last.shares - first.shares) / first.shares : null;
-snap.appendChild(tile('Shares outstanding', count(R.shares_outstanding), 'shares_outstanding', isNum(dil) ? (dil > 0 ? `Up ${pct(dil)} over ${yrs.length} yrs (dilution)` : `Down ${pct(-dil)} over ${yrs.length} yrs (buybacks)`) : '', isNum(dil) && dil > 0.03));
+const span = yrs.length > 1 ? last.year - first.year : 0;
+const dil = span > 0 && isNum(last.shares) && isNum(first.shares) && first.shares ? (last.shares - first.shares) / first.shares : null;
+snap.appendChild(tile('Shares outstanding', count(R.shares_outstanding), 'shares_outstanding', isNum(dil) ? (dil > 0 ? `Up ${pct(dil)} over ${span} yrs (dilution)` : `Down ${pct(-dil)} over ${span} yrs (buybacks)`) : '', isNum(dil) && dil > 0.03));
 
 // ---------- growth ----------
 const gr = document.getElementById('growth'), g = R.growth, m = R.margins, v = R.valuation;
 gr.appendChild(tile('Revenue growth', signedPct(g.revenue_growth), 'revenue_growth', 'vs. prior year', isNum(g.revenue_growth) && g.revenue_growth < 0));
+gr.appendChild(tile('Profit growth', signedPct(g.net_income_growth), 'net_income_growth', 'net income vs. prior year', isNum(g.net_income_growth) && g.net_income_growth < 0));
 gr.appendChild(tile('EPS growth', signedPct(g.eps_growth), 'eps_growth', 'vs. prior year', isNum(g.eps_growth) && g.eps_growth < 0));
-gr.appendChild(tile('Avg. yearly growth', signedPct(g.revenue_cagr), 'revenue_growth', `revenue, over ${yrs.length > 1 ? (last.year - first.year) : '?'} years`, isNum(g.revenue_cagr) && g.revenue_cagr < 0));
+gr.appendChild(tile('Avg. yearly growth', signedPct(g.revenue_cagr), 'revenue_growth', `revenue, over ${span || '?'} years`, isNum(g.revenue_cagr) && g.revenue_cagr < 0));
 gr.appendChild(tile('Net margin', pct(m.net_margin), 'net_margin', 'kept from each $1 of sales', isNum(m.net_margin) && m.net_margin < 0));
 gr.appendChild(tile('Gross margin', pct(m.gross_margin), 'gross_margin', 'before overhead'));
-gr.appendChild(tile('Return on equity', pct(v.roe), 'roe', isNum(v.roe) ? (v.roe > 0.15 ? 'Efficient use of your money' : 'Modest') : ''));
+gr.appendChild(tile('Return on equity', pct(v.roe), 'roe', isNum(v.roe) ? (v.roe < 0 ? 'Losing money on shareholder equity' : v.roe > 0.15 ? 'Efficient use of your money' : 'Modest') : '', isNum(v.roe) && v.roe < 0));
 
 // ---------- valuation ----------
 const va = document.getElementById('valuation'), b = R.balance;
-va.appendChild(tile('P/E ratio', ratio(v.pe_ratio), 'pe_ratio', isNum(v.pe_ratio) && v.pe_ratio > 0 ? `${v.pe_ratio.toFixed(0)} yrs of profit per $ paid` : 'Not profitable'));
+va.appendChild(tile('P/E ratio', ratio(v.pe_ratio), 'pe_ratio', isNum(v.pe_ratio) ? (v.pe_ratio > 0 ? `You pay $${v.pe_ratio.toFixed(0)} per $1 of yearly profit` : 'Not profitable') : 'Not available'));
 va.appendChild(tile('PEG ratio', ratio(v.peg_ratio), 'peg_ratio', isNum(v.peg_ratio) && v.peg_ratio > 0 ? (v.peg_ratio < 1 ? 'Cheap for its growth' : v.peg_ratio > 2 ? 'Pricey for its growth' : 'Fair for its growth') : ''));
 va.appendChild(tile('P/S ratio', ratio(v.ps_ratio), 'ps_ratio'));
 va.appendChild(tile('Total debt', money(b.total_debt), 'total_debt'));
 va.appendChild(tile('Cash on hand', money(b.cash), 'cash'));
-va.appendChild(tile('Net debt', money(b.net_debt), 'net_debt', isNum(b.net_debt) ? (b.net_debt <= 0 ? 'More cash than debt' : 'Owes more than it holds') : '', isNum(b.net_debt) && isNum(b.cash) && b.net_debt > 2 * b.cash));
+const heavyDebt = isNum(b.years_to_repay) ? b.years_to_repay > 4 : (isNum(b.net_debt) && b.net_debt > 0 && isNum(last.operating_cash_flow) && last.operating_cash_flow <= 0);
+va.appendChild(tile('Net debt', money(b.net_debt), 'net_debt', isNum(b.net_debt) ? (b.net_debt <= 0 ? 'More cash than debt' : 'Owes more than it holds') : '', heavyDebt));
+va.appendChild(tile('Years to repay debt', isNum(b.years_to_repay) ? b.years_to_repay.toFixed(1) + ' yrs' : (isNum(b.net_debt) && b.net_debt <= 0 ? 'None' : dash), 'years_to_repay', isNum(b.years_to_repay) ? (b.years_to_repay <= 2 ? 'Comfortable' : b.years_to_repay <= 4 ? 'Manageable' : 'Heavy') : (isNum(b.net_debt) && b.net_debt <= 0 ? 'No net debt to repay' : ''), heavyDebt));
 va.appendChild(tile('Debt to equity', isNum(b.debt_to_equity) ? b.debt_to_equity.toFixed(2) : dash, 'debt_to_equity', isNum(b.debt_to_equity) ? (b.debt_to_equity > 1 ? 'More debt than owner money' : 'Conservative') : ''));
 
 // ---------- estimates ----------
@@ -375,6 +417,25 @@ yrs.forEach(y => {
   yBody.appendChild(tr);
 });
 if (R.unavailable.length) document.getElementById('unavail').textContent = 'Not available: ' + R.unavailable.join('; ');
+
+// ---------- verdict ----------
+const V = R.verdict;
+const vLabel = document.getElementById('v-label');
+vLabel.textContent = V.label;
+vLabel.classList.add(V.label.startsWith("I'd buy") ? 'buy' : V.label.startsWith("I'd pass") ? 'pass' : 'hold');
+const conf = document.createElement('span'); conf.className = 'confidence'; conf.textContent = V.confidence + ' confidence'; vLabel.appendChild(conf);
+document.getElementById('v-headline').textContent = V.headline;
+function fillList(id, items, emptyText) {
+  const ul = document.getElementById(id);
+  if (!items.length) { const p = document.createElement('p'); p.className = 'verdict-empty'; p.textContent = emptyText; ul.replaceWith(p); return; }
+  items.forEach(t => { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
+}
+fillList('v-likes', V.likes, 'Nothing stood out on the plus side.');
+fillList('v-worries', V.worries, 'Nothing in the numbers worried me.');
+fillList('v-change', V.change_mind, '');
+let note = 'This is what the numbers say, scored by fixed rules. It can\'t see product quality, competition, management, lawsuits, or news, and it isn\'t financial advice. Use it to decide what to look into next, not as the final word.';
+if (V.missing.length) note = `Some inputs were missing (${V.missing.join(', ')}), so this read is less certain than usual. ` + note;
+document.getElementById('v-note').textContent = note;
 
 // ---------- charts ----------
 const NS = 'http://www.w3.org/2000/svg';

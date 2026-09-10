@@ -58,13 +58,20 @@ year, cash flow, growth rates, margins, stock price returns (YTD / 1y / 3y /
 5y), analyst estimates, valuation (P/E, PEG, P/S), balance sheet (debt vs.
 cash), share count, dividend, beta, and 52-week range.
 
-Two things make it beginner-friendly:
+Three things make it beginner-friendly:
 
 - **A plain-English summary** at the top, and a **`?` button next to every
   number** that explains what it means and why you'd care, without jargon.
 - **Automatic red flags** — shrinking sales, negative profit or cash flow,
-  heavy debt, a P/E over 40, shareholder dilution, price near its 52-week
-  low. These aren't verdicts; they're the things to look into before buying.
+  debt that would take over four years of cash flow to repay, a P/E over 40,
+  shareholder dilution, price near its 52-week low. These aren't verdicts;
+  they're the things to look into before buying.
+- **A verdict at the bottom** ("If it were my money") — a straight answer:
+  *I'd buy*, *Good company, wrong price*, *Maybe, as a small position*, *I'd
+  hold off*, or *I'd pass* — with what's good, what's worrying, and what
+  would change the call. It's scored by fixed rules on the numbers (the `?`
+  explains exactly how), so it can't see product quality, competition,
+  management, or news. Treat it as where to start, not where to stop.
 
 Some sections (analyst estimates, full price history) may be unavailable on
 the FMP free tier; the report says so rather than failing.
