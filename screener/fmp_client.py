@@ -92,3 +92,32 @@ def get_key_metrics_ttm(symbol: str) -> dict[str, Any] | None:
     """Trailing-twelve-month key metrics (ROE, ROIC, etc.) for a symbol."""
     result = _get(f"key-metrics-ttm/{symbol}")
     return result[0] if isinstance(result, list) and result else None
+
+
+def _annual_statements(kind: str, symbol: str, years: int) -> list[dict[str, Any]]:
+    result = _get(f"{kind}/{symbol}", {"period": "annual", "limit": years})
+    return result if isinstance(result, list) else []
+
+
+def get_income_statements(symbol: str, years: int = 5) -> list[dict[str, Any]]:
+    return _annual_statements("income-statement", symbol, years)
+
+
+def get_cash_flow_statements(symbol: str, years: int = 5) -> list[dict[str, Any]]:
+    return _annual_statements("cash-flow-statement", symbol, years)
+
+
+def get_balance_sheets(symbol: str, years: int = 5) -> list[dict[str, Any]]:
+    return _annual_statements("balance-sheet-statement", symbol, years)
+
+
+def get_analyst_estimates(symbol: str, years: int = 3) -> list[dict[str, Any]]:
+    result = _get(f"analyst-estimates/{symbol}", {"period": "annual", "limit": years})
+    return result if isinstance(result, list) else []
+
+
+def get_historical_prices(symbol: str) -> list[dict[str, Any]]:
+    """Daily closing prices, oldest first. Each entry has 'date' and 'close'."""
+    result = _get(f"historical-price-full/{symbol}", {"serietype": "line"})
+    history = result.get("historical", []) if isinstance(result, dict) else []
+    return sorted(history, key=lambda h: h.get("date", ""))

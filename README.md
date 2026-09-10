@@ -47,6 +47,28 @@ This writes to `output/`:
 - **`dashboard.html`** — open directly in a browser; no server needed. Includes
   a sortable/filterable results table and a growth-vs-profitability chart.
 
+## Single-stock deep dive
+
+```bash
+python stock_report.py ORCL
+```
+
+Writes `output/ORCL_report.html`: one page covering revenue and profit by
+year, cash flow, growth rates, margins, stock price returns (YTD / 1y / 3y /
+5y), analyst estimates, valuation (P/E, PEG, P/S), balance sheet (debt vs.
+cash), share count, dividend, beta, and 52-week range.
+
+Two things make it beginner-friendly:
+
+- **A plain-English summary** at the top, and a **`?` button next to every
+  number** that explains what it means and why you'd care, without jargon.
+- **Automatic red flags** — shrinking sales, negative profit or cash flow,
+  heavy debt, a P/E over 40, shareholder dilution, price near its 52-week
+  low. These aren't verdicts; they're the things to look into before buying.
+
+Some sections (analyst estimates, full price history) may be unavailable on
+the FMP free tier; the report says so rather than failing.
+
 ## How scoring works
 
 For each candidate, seven FMP metrics are pulled: revenue growth, EPS growth,
