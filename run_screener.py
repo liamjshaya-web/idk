@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Screen stocks by growth and profitability using Financial Modeling Prep data.
+"""Screen stocks by growth, profitability, and valuation using Financial Modeling Prep data.
 
 Usage:
     python run_screener.py --sector Technology --min-market-cap 5000000000 --limit 25
@@ -63,6 +63,8 @@ def build_candidate(profile: dict[str, Any]) -> StockMetrics | None:
         netProfitMargin=_first(ratios, ["netProfitMarginTTM", "netProfitMargin"]),
         grossProfitMargin=_first(ratios, ["grossProfitMarginTTM", "grossProfitMargin"]),
         returnOnEquity=_first(ratios, ["returnOnEquityTTM"]) or _first(metrics, ["roeTTM"]),
+        peRatio=_first(ratios, ["peRatioTTM", "priceEarningsRatioTTM"]) or _first(metrics, ["peRatioTTM"]),
+        pegRatio=_first(ratios, ["pegRatioTTM", "priceEarningsToGrowthRatioTTM"]),
     )
 
 
@@ -86,7 +88,7 @@ def run(args: argparse.Namespace) -> list[StockMetrics]:
         if args.sleep:
             time.sleep(args.sleep)
 
-    print(f"Scoring {len(candidates)} candidates on growth & profitability...")
+    print(f"Scoring {len(candidates)} candidates on growth, profitability & valuation...")
     return score_candidates(candidates)
 
 
@@ -105,8 +107,11 @@ def write_outputs(ranked: list[StockMetrics], output_dir: Path) -> None:
             "net_profit_margin": c.netProfitMargin,
             "gross_profit_margin": c.grossProfitMargin,
             "return_on_equity": c.returnOnEquity,
+            "pe_ratio": c.peRatio,
+            "peg_ratio": c.pegRatio,
             "growth_score": c.growth_score,
             "profitability_score": c.profitability_score,
+            "valuation_score": c.valuation_score,
             "composite_score": c.composite_score,
         }
         for c in ranked

@@ -1,9 +1,11 @@
-"""Growth & profitability scoring for a universe of candidate stocks."""
+"""Growth, profitability, and valuation scoring for a universe of candidate stocks."""
 
 from dataclasses import dataclass, field
 
 GROWTH_METRICS = ["revenueGrowth", "epsGrowth"]
 PROFITABILITY_METRICS = ["netProfitMargin", "grossProfitMargin", "returnOnEquity"]
+# Lower is better for these; non-positive values mean no earnings and are treated as missing.
+VALUATION_METRICS = ["peRatio", "pegRatio"]
 
 
 @dataclass
@@ -18,8 +20,11 @@ class StockMetrics:
     netProfitMargin: float | None = None
     grossProfitMargin: float | None = None
     returnOnEquity: float | None = None
+    peRatio: float | None = None
+    pegRatio: float | None = None
     growth_score: float | None = None
     profitability_score: float | None = None
+    valuation_score: float | None = None
     composite_score: float | None = None
     missing_fields: list[str] = field(default_factory=list)
 
@@ -56,41 +61,45 @@ def _percentile_ranks(values: list[float | None]) -> list[float | None]:
     return ranks
 
 
+def _metric_values(candidates: list[StockMetrics], metric: str) -> list[float | None]:
+    values = [getattr(c, metric) for c in candidates]
+    if metric in VALUATION_METRICS:
+        values = [v if v is not None and v > 0 else None for v in values]
+    return values
+
+
+def _group_score(ranks_by_metric: dict[str, list[float | None]], metrics: list[str], idx: int) -> float | None:
+    vals = [ranks_by_metric[m][idx] for m in metrics if ranks_by_metric[m][idx] is not None]
+    return round(sum(vals) / len(vals), 1) if vals else None
+
+
 def score_candidates(candidates: list[StockMetrics]) -> list[StockMetrics]:
-    """Compute percentile-rank-based growth, profitability, and composite scores.
+    """Compute percentile-rank-based growth, profitability, valuation, and composite scores.
 
     Each metric is ranked relative to the other candidates in this run, so the
     scores are only meaningful within a single screener run over the same universe.
+    Valuation ranks are inverted so a cheaper stock scores higher.
     """
-    all_metrics = GROWTH_METRICS + PROFITABILITY_METRICS
-    ranks_by_metric = {m: _percentile_ranks([getattr(c, m) for c in candidates]) for m in all_metrics}
+    all_metrics = GROWTH_METRICS + PROFITABILITY_METRICS + VALUATION_METRICS
+    ranks_by_metric = {m: _percentile_ranks(_metric_values(candidates, m)) for m in all_metrics}
+    for m in VALUATION_METRICS:
+        ranks_by_metric[m] = [None if r is None else 100.0 - r for r in ranks_by_metric[m]]
 
     for metric in all_metrics:
         for candidate, rank in zip(candidates, ranks_by_metric[metric]):
             if rank is None:
                 candidate.missing_fields.append(metric)
 
-    growth_ranks_by_metric = {m: ranks_by_metric[m] for m in GROWTH_METRICS}
-    profitability_ranks_by_metric = {m: ranks_by_metric[m] for m in PROFITABILITY_METRICS}
-
     for idx, candidate in enumerate(candidates):
-        growth_vals = [
-            growth_ranks_by_metric[m][idx]
-            for m in GROWTH_METRICS
-            if growth_ranks_by_metric[m][idx] is not None
-        ]
-        profitability_vals = [
-            profitability_ranks_by_metric[m][idx]
-            for m in PROFITABILITY_METRICS
-            if profitability_ranks_by_metric[m][idx] is not None
-        ]
+        candidate.growth_score = _group_score(ranks_by_metric, GROWTH_METRICS, idx)
+        candidate.profitability_score = _group_score(ranks_by_metric, PROFITABILITY_METRICS, idx)
+        candidate.valuation_score = _group_score(ranks_by_metric, VALUATION_METRICS, idx)
 
-        candidate.growth_score = round(sum(growth_vals) / len(growth_vals), 1) if growth_vals else None
-        candidate.profitability_score = (
-            round(sum(profitability_vals) / len(profitability_vals), 1) if profitability_vals else None
-        )
-
-        component_scores = [s for s in (candidate.growth_score, candidate.profitability_score) if s is not None]
+        component_scores = [
+            s
+            for s in (candidate.growth_score, candidate.profitability_score, candidate.valuation_score)
+            if s is not None
+        ]
         candidate.composite_score = round(sum(component_scores) / len(component_scores), 1) if component_scores else None
 
     return sorted(

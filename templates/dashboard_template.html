@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Growth & Profitability Screener</title>
+<title>Stock Screener</title>
 <style>
   .viz-root {
     color-scheme: light;
@@ -75,7 +75,7 @@
   .filter-bar label { font-size: 12px; color: var(--text-muted); margin-right: 4px; }
   .result-count { font-size: 13px; color: var(--text-muted); margin-left: auto; }
 
-  .stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 24px; }
+  .stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 24px; }
   .stat-tile {
     background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px;
   }
@@ -113,8 +113,9 @@
   #tooltip .tt-row .k { color: var(--text-muted); }
   #tooltip .tt-row .v { font-weight: 600; font-variant-numeric: tabular-nums; }
 
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { text-align: right; padding: 8px 10px; border-bottom: 1px solid var(--gridline); font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: right; padding: 7px 7px; border-bottom: 1px solid var(--gridline); font-variant-numeric: tabular-nums; }
+  td:last-child, th:last-child { padding-right: 4px; }
   th:first-child, td:first-child, th:nth-child(2), td:nth-child(2), th:nth-child(3), td:nth-child(3) { text-align: left; font-variant-numeric: normal; }
   th { color: var(--text-muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.02em; cursor: pointer; user-select: none; white-space: nowrap; }
   th.sorted { color: var(--text-primary); }
@@ -131,8 +132,8 @@
   <div class="wrap">
     <header>
       <div>
-        <h1>Growth &amp; Profitability Screener</h1>
-        <p class="subtitle" id="subtitle">Ranked by composite score across revenue/EPS growth and margin/ROE profitability</p>
+        <h1>Stock Screener</h1>
+        <p class="subtitle" id="subtitle">Ranked by composite score across growth (revenue, EPS), profitability (margins, ROE), and valuation (P/E, PEG)</p>
       </div>
       <button class="theme-toggle" id="theme-toggle" type="button">Toggle theme</button>
     </header>
@@ -153,7 +154,7 @@
 
     <div class="card">
       <h2>Growth vs. profitability</h2>
-      <p class="hint">Bubble size = market cap. Blue marks the top 5 candidates by composite score.</p>
+      <p class="hint">Bubble size = market cap. Blue marks the top 5 by composite score (which also includes valuation). Top-right = growing fast and highly profitable.</p>
       <div class="legend">
         <span class="legend-item"><span class="legend-swatch" style="background: var(--series-1)"></span>Top 5 by composite score</span>
         <span class="legend-item"><span class="legend-swatch" style="background: var(--deemph)"></span>Other candidates</span>
@@ -176,8 +177,11 @@
               <th data-key="eps_growth" data-type="number">EPS Growth</th>
               <th data-key="net_profit_margin" data-type="number">Net Margin</th>
               <th data-key="return_on_equity" data-type="number">ROE</th>
+              <th data-key="pe_ratio" data-type="number">P/E</th>
+              <th data-key="peg_ratio" data-type="number">PEG</th>
               <th data-key="growth_score" data-type="number">Growth</th>
-              <th data-key="profitability_score" data-type="number">Profitability</th>
+              <th data-key="profitability_score" data-type="number">Profit.</th>
+              <th data-key="valuation_score" data-type="number">Value</th>
               <th data-key="composite_score" data-type="number">Composite</th>
             </tr>
           </thead>
@@ -186,7 +190,7 @@
       </div>
     </div>
 
-    <footer>Data via Financial Modeling Prep. Scores are percentile ranks within this run's candidate set, not absolute benchmarks. Not investment advice.</footer>
+    <footer>Data via Financial Modeling Prep. Scores are percentile ranks within this run's candidate set, not absolute benchmarks. Valuation score is inverted: cheaper (lower P/E, PEG) scores higher. Not investment advice.</footer>
   </div>
 </div>
 
@@ -216,6 +220,10 @@
   }
   function fmtScore(v) {
     if (v === null || v === undefined || isNaN(v)) return null;
+    return v.toFixed(1);
+  }
+  function fmtRatio(v) {
+    if (v === null || v === undefined || isNaN(v) || v <= 0) return null;
     return v.toFixed(1);
   }
   function fmtMoney(v) {
@@ -276,6 +284,7 @@
       { label: 'Candidates screened', value: String(rows.length) },
       { label: 'Avg growth score', value: fmtScore(mean(rows.map(r => r.growth_score))) ?? '—' },
       { label: 'Avg profitability score', value: fmtScore(mean(rows.map(r => r.profitability_score))) ?? '—' },
+      { label: 'Avg valuation score', value: fmtScore(mean(rows.map(r => r.valuation_score))) ?? '—' },
       { label: 'Top pick', value: top ? `${top.symbol} (${fmtScore(top.composite_score) ?? '—'})` : '—', small: true },
     ];
     container.innerHTML = '';
@@ -317,8 +326,11 @@
         <td>${cell(r.eps_growth, fmtPct)}</td>
         <td>${cell(r.net_profit_margin, fmtPct)}</td>
         <td>${cell(r.return_on_equity, fmtPct)}</td>
+        <td>${cell(r.pe_ratio, fmtRatio)}</td>
+        <td>${cell(r.peg_ratio, fmtRatio)}</td>
         <td class="score">${cell(r.growth_score, fmtScore)}</td>
         <td class="score">${cell(r.profitability_score, fmtScore)}</td>
+        <td class="score">${cell(r.valuation_score, fmtScore)}</td>
         <td class="score">${cell(r.composite_score, fmtScore)}</td>
       `;
       tr.querySelector('.symbol').textContent = r.symbol;
@@ -475,8 +487,11 @@
         ['Composite', fmtScore(r.composite_score)],
         ['Growth score', fmtScore(r.growth_score)],
         ['Profitability score', fmtScore(r.profitability_score)],
+        ['Valuation score', fmtScore(r.valuation_score)],
         ['Revenue growth', fmtPct(r.revenue_growth)],
         ['Net margin', fmtPct(r.net_profit_margin)],
+        ['P/E', fmtRatio(r.pe_ratio)],
+        ['PEG', fmtRatio(r.peg_ratio)],
         ['Market cap', fmtMoney(r.market_cap)],
       ];
       rows.forEach(([k, v]) => {

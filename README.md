@@ -1,8 +1,8 @@
-# Stock Screener — Growth & Profitability
+# Stock Screener — Growth, Profitability & Valuation
 
 Screens a universe of stocks using [Financial Modeling Prep](https://financialmodelingprep.com/)
-data, scores each one on revenue/EPS growth and margin/ROE profitability, and
-produces a ranked table plus a self-contained HTML dashboard.
+data, scores each one on growth (revenue/EPS), profitability (margins/ROE), and
+valuation (P/E, PEG), and produces a ranked table plus a self-contained HTML dashboard.
 
 ## Setup
 
@@ -40,13 +40,23 @@ This writes to `output/`:
 
 ## How scoring works
 
-For each candidate, five FMP metrics are pulled: revenue growth, EPS growth,
-net profit margin, gross profit margin, and return on equity. Each metric is
-converted to a percentile rank (0–100) **within that run's candidate set**, then:
+For each candidate, seven FMP metrics are pulled: revenue growth, EPS growth,
+net profit margin, gross profit margin, return on equity, P/E ratio, and PEG
+ratio. Each metric is converted to a percentile rank (0–100) **within that
+run's candidate set**, then:
 
 - **Growth score** = average of revenue growth and EPS growth percentiles
 - **Profitability score** = average of net margin, gross margin, and ROE percentiles
-- **Composite score** = average of growth and profitability scores
+- **Valuation score** = average of P/E and PEG percentiles, **inverted** so a
+  cheaper stock scores higher. A negative P/E or PEG (no earnings) is treated
+  as missing rather than as "cheap".
+- **Composite score** = average of the three group scores
+
+Reading the result: a high growth + profitability score means a strong
+business; a high valuation score means the market isn't already charging a
+premium for it. The composite favors stocks that are strong on all three, so
+a great company at a sky-high price will rank below a good company at a fair
+price.
 
 Scores are relative to the screened universe, not an absolute benchmark —
 re-running with different filters changes the comparison set and therefore
@@ -59,7 +69,7 @@ available (shown as `—` for the missing ones).
 screener/
   config.py       # API key loading
   fmp_client.py   # FMP REST wrapper (stock-screener, financial-growth, ratios-ttm, key-metrics-ttm)
-  scoring.py       # percentile-rank scoring
+  scoring.py      # percentile-rank scoring (growth, profitability, valuation, composite)
 run_screener.py    # CLI entrypoint
 templates/
   dashboard_template.html  # dashboard shell; results are embedded as JSON at generation time
