@@ -60,9 +60,25 @@ export function readBody(req, limitBytes = 2 * 1024 * 1024) {
   });
 }
 
+/**
+ * Parse a urlencoded body.
+ *
+ * Returns a plain object for single-valued fields, but repeated keys (checkbox
+ * groups, multi-selects) would be silently collapsed to their last value by
+ * Object.fromEntries -- so the raw URLSearchParams comes back too, and callers
+ * that expect a group use `params.getAll(name)`.
+ */
 export async function readForm(req) {
   const body = await readBody(req);
-  return Object.fromEntries(new URLSearchParams(body.toString('utf8')));
+  const params = new URLSearchParams(body.toString('utf8'));
+  const fields = Object.fromEntries(params);
+  Object.defineProperty(fields, '$params', { value: params, enumerable: false });
+  return fields;
+}
+
+/** All values for a repeated field, e.g. a checkbox group. */
+export function fieldList(form, name) {
+  return form?.$params ? form.$params.getAll(name) : [];
 }
 
 export function parseCookies(header) {

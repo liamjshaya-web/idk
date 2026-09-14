@@ -1,165 +1,170 @@
-# Ninety
+# Tipoff
 
-**A creator marketplace that earns when its creators earn.**
+**The opportunities you qualify for but never hear about — and a business that
+earns when you collect them.**
 
-Creators upload digital products and sell them. Ninety handles checkout, file
-delivery, balances and payouts — and keeps a percentage of every sale. The
-platform's revenue is a function of its creators' revenue, so growth compounds
-without the platform producing anything itself.
+Most people don't miss out because they didn't qualify. They miss out because
+they found out on day nine of a seven-day window. Tipoff watches for jobs,
+freelance contracts, grants, rebates, open calls and money people are already
+owed; matches them to a profile; and surfaces them while there's still time.
 
-The name is the promise: creators keep 90% on the free plan, and more than that
-as they grow.
+The platform earns a share of what members actually collect — so the revenue is
+a function of members getting paid, not of members paying to look.
 
 ```bash
-npm run seed     # fill the database with demo creators, products and sales
+npm run seed     # 17 opportunities across 30 days, 2 members, real outcomes
 npm start        # http://localhost:3000
-npm test         # 43 tests
+npm test         # 48 tests
 ```
 
-No dependencies. No build step. Node 22.5+ only, using the built-in
-`node:sqlite`.
+No dependencies, no build step. Node 22.5+ only, using the built-in `node:sqlite`.
 
-Seeded logins — owner `owner@ninety.test` / `ownerpass1`, creator
-`mara@ninety.test` / `password123`. Payments run in test mode: any 16 digits
-succeed, anything ending `0002` declines.
+Seeded logins:
+
+| Login | Password | What to look at |
+|---|---|---|
+| `mara@tipoff.test` | `password123` | Free plan — has a real missed-opportunity report |
+| `dev@tipoff.test` | `password123` | Pro plan — nothing held back |
+| `owner@tipoff.test` | `ownerpass1` | Platform revenue dashboard |
 
 ---
+
+## The product mechanic
+
+The free tier isn't crippled, it's **delayed**. Free members see everything 72
+hours late. Plenty of opportunities close inside that window — and the app shows
+members exactly which ones did:
+
+> **What you missed** — 5 opportunities, $17K combined value, closed before your
+> 72-hour delay would have shown them.
+
+Every row is a real match against a real deadline, and it's clickable. The
+number isn't marketing, it's a query. That page is the entire conversion engine,
+and the honesty is the point: on a paid plan it renders empty and says so.
+
+The delay is enforced in SQL against `posted_at`, and going directly to an
+opportunity URL before your plan unlocks it returns **402**, not the content.
+There's a test for that specifically, because a paywall you can defeat with the
+address bar isn't a paywall.
 
 ## How the platform makes money
 
-Four streams, deliberately layered so they reinforce each other.
-
-| Stream | Rate | Why it exists |
+| Stream | Rate | Notes |
 |---|---|---|
-| **Take rate on sales** | 10% / 5% / 2% by plan | The base. Scales directly with creator success. |
-| **Plan subscriptions** | $0 / $19 / $99 per month | Creators buy their take rate down. You trade margin for predictable MRR. |
-| **Withdrawal fees** | $0.50 per payout | Small, but it covers transfer costs instead of eating margin. |
-| **Referral program** | −10% of platform fee | A *cost*, not revenue: it buys creator acquisition out of margin rather than cash. |
+| **Subscriptions** | $0 / $29 / $99 per month | Buys away the delay. The reliable one. |
+| **Success fees** | 4–10% of what a member collects | Only on money actually received. |
+| **Placement fees** | 12% of first-year salary | Billed to the **employer**, never the member. |
+| **Referrals** | −10% of our fee | A cost that buys member acquisition out of margin. |
 
-The plan ladder is the important part. A creator doing $380/month is better off
-paying $19 to halve their take rate — so they upgrade, and you collect
-subscription revenue *plus* a smaller slice of a larger volume. The pricing page
-does this arithmetic for them live, with the same code the server bills with.
+### Who pays is a legal question, not a pricing one
 
-### The split, concretely
+This is the part most "get paid when they get paid" ideas get wrong, so it's
+enforced in `money.js` rather than left to policy:
 
-A $49 sale from a free-plan creator:
+- **We never charge a member to find work.** Jobs and gigs are billed to the
+  hiring organisation. Charging a work-seeker a fee for finding them work is
+  banned or heavily restricted in many jurisdictions — the UK's Employment
+  Agencies Act 1973, and a number of US states.
+- **We never charge for benefits.** `CATEGORIES.benefit.feeBps` is `0` and a
+  test asserts it. Taking a cut of someone's rebate or benefit entitlement is
+  predatory and frequently illegal.
+- **Finder's fees are capped.** Recovered-money fees cap at $500, inside typical
+  US state statutory limits for unclaimed-property finders. Several states also
+  require registration.
+- **`TIPOFF_SUCCESS_FEES=off`** runs the whole platform on subscriptions alone.
+  That's the configuration to launch with in any market you haven't checked.
+
+None of this is legal advice — but the defaults are set so the obvious mistakes
+are hard to make by accident.
+
+## What the seed data actually shows
+
+This is worth reading before you commit to the model.
 
 ```
-Buyer pays                                    $49.00
-  Card processing (2.9% + $0.30, at cost)     −$1.72
-  Ninety fee (10% of net)                     −$4.73
-Creator receives                              $42.55
+Platform revenue      $428.75
+MRR                   $29.00
+Members collected     $89,740.00
+Our share of that     0.5%
 ```
 
-Two deliberate choices:
+Members collected $89,740 through the app and the platform earned **$428.75** —
+half a percent. The reason is the single most important finding in this build:
 
-1. **Processing is passed through at cost.** Marking it up and calling it a
-   platform fee is the standard trick; it is also the thing creators discover
-   and resent. The margin is in the take rate, where it is legible.
-2. **The fee is charged on net, not gross.** The creator does not pay our
-   percentage on money the card network already took. Measured across price
-   points this costs 3% of fee revenue on a $500 sale rising to 6% on a $10 one
-   — and it removes the most common support complaint on platforms like this.
+**An aggregated job listing earns you nothing.** The $85,000 job placement was
+worth a $10,200 fee on paper. But nobody posted that listing on your terms —
+it was scraped — so there is no counterparty to invoice. Booking it anyway
+would have put $8,884 of uncollectable revenue on your dashboard.
 
-### What the model actually yields
+So `successFee()` takes a `posterBillable` flag, and a poster-paid fee with no
+poster is waived with a reason rather than recorded. That one change dropped
+seeded revenue from $9,312 to $428 — and made the number true.
 
-From the seeded data — 64 sales, 3 creators, $3,665 GMV:
-
-- Platform revenue **$300.97** — $182.97 take rate, $118 subscriptions
-- Effective take **8.2%** of GMV
-- MRR **$118** from 2 paying creators
-
-Note the shape: a $129 sale from a Scale creator nets $2.50, while a $49 sale
-from a free creator nets $4.26. Per *sale*, free creators are more profitable.
-Scale creators are more profitable per *month*, and they are the ones who stay.
-Both matter; the ladder is what converts one into the other.
-
----
+**What this means for the business:** placement fees require building an
+employer side (employers posting directly, accepting terms, getting invoiced) —
+that's a second marketplace, not a feature. Until then, realistic revenue is
+subscriptions plus member-paid fees on recovered money. Plan accordingly.
 
 ## Architecture
 
 ```
 src/
-  money.js            Revenue engine. Integer cents, no floats, provable invariants.
-  db.js               Schema + ledger integrity check (node:sqlite).
-  store.js            Domain ops. Everything touching money is transactional.
-  auth.js             scrypt passwords, DB-backed sessions.
-  server.js           HTTP server and routes (node:http).
-  payments/
-    index.js          Gateway selection — one switch.
-    mock.js           Test gateway, works offline.
-    stripe.js         Stripe Connect, written against the REST API directly.
-  views/              Server-rendered HTML, escaped by default.
-test/                 43 tests across money, ledger, and HTTP.
+  money.js       Fee engine. Integer cents, category policy, the delay maths.
+  match.js       Scoring, the feed, and the missed-opportunity report.
+  db.js          Schema + ledger integrity (node:sqlite).
+  store.js       Domain ops. Anything touching money is transactional.
+  payments.js    Card collection. Mock by default, Stripe with a key.
+  auth.js        scrypt passwords, DB-backed sessions.
+  server.js      Routes (node:http).
+  views/         Server-rendered HTML, escaped by default.
+test/            48 tests: fee engine, matching + ledger, HTTP.
 ```
 
-### The ledger is the point
+### Assessed is not collected
 
-Money lives in two places that must always agree: `orders` records what happened
-in a sale, `ledger` records where every cent went. Every sale writes a set of
-double-entry rows that sum to **exactly zero**:
+A fee being *owed* and a fee being *paid* are different facts, kept in different
+columns. `fees.fee_cents` is what was assessed; `fees.collected_cents` is what
+the card actually paid. The admin dashboard shows the gap as **Uncollected**.
 
-```
-buyer      −4900     the charge
-processor   +172     card processing
-creator    +4255     their earnings
-platform    +473     the take rate
-```
+Collection happens outside the pipeline transaction on purpose: a declined card
+must not roll back a member's recorded win, and a database transaction must
+never wait on a network call. A failed charge leaves the fee owed and visible,
+with the error attached.
 
-External accounts (`buyer`, `processor`, `bank`, `subscriber`) are real ledger
-accounts, not omissions — that is what makes the whole table sum to zero, so
-`verifyLedger()` can check for drift with nothing excluded. It runs on every
-admin page load and on `/healthz`.
+### The ledger
 
-This caught a genuine bug during development: subscription charges credited the
-platform with no counter-entry, creating $19 out of nothing on every upgrade.
-Payouts had the same hole. Both are now balanced and covered by tests.
+Every fee writes double-entry rows summing to exactly zero, with external
+accounts (`member`, `poster`, `subscriber`, `processor`, `bank`) as real
+accounts — which is what lets `verifyLedger()` check the entire table for drift
+with nothing excluded. It runs on every admin load and on `/healthz`.
 
-Creator balances are **always** computed from the ledger, never cached in a
-column. A cached balance is a balance that can silently disagree with the books.
+Referrer balances are always derived from the ledger, never cached.
 
-### Going live with real payments
+### Going live
 
 ```bash
 STRIPE_SECRET_KEY=sk_live_... npm start
 ```
 
-That single switch moves the platform from the mock gateway to Stripe Connect.
-Nothing else in the codebase changes — the ledger, the splits and the dashboards
-are gateway-agnostic by construction.
-
-Before real money moves you still need to:
-
-1. Create a Stripe platform account and enable **Connect**.
-2. Run creators through **Express onboarding** to collect their payout details,
-   and store the returned `acct_...` id in `users.payout_handle`.
-3. Add webhook handling for `charge.refunded` and `charge.dispute.created` so
-   chargebacks reverse in the ledger the way `refundOrder()` already does.
-
-The charge path sends Stripe the `application_fee_amount` computed by
-`splitSale()` — the same function that writes the ledger — so Stripe and the
-books cannot disagree about the split.
-
----
+One switch. Everything upstream is gateway-agnostic.
 
 ## Known gaps
 
-Honest list of what is *not* built, roughly in the order it would matter:
+In roughly the order they'd bite:
 
-- **Email.** Receipts and download links are shown on screen, never sent. Wire
-  up any SMTP or API provider in the `/p/:id/buy` handler.
-- **Chargebacks.** Refunds are implemented and reverse correctly; disputes
-  initiated at Stripe are not yet ingested.
-- **Recurring subscription billing.** Plan fees are charged once per calendar
-  month when a creator changes plan. A real cron (or Stripe Billing) should
-  drive renewals.
-- **Tax.** No VAT/sales-tax handling. For digital goods sold into the EU or UK
-  this is a legal requirement, not a nicety — look at Stripe Tax or a
-  merchant-of-record before selling internationally.
-- **File storage.** Uploads go to local disk. Move to object storage before
-  running more than one instance.
-- **Rate limiting** on login and checkout.
+- **No opportunity ingestion.** The catalogue is seeded and manual. A real
+  version needs scrapers/APIs per source, plus dedup — and this is the hardest
+  part of the business, not an afterthought.
+- **No employer side.** As above: placement-fee revenue doesn't exist until
+  employers can post and be invoiced.
+- **Self-reported outcomes.** A member marks their own win. Nothing stops them
+  not reporting it. Mitigations are subscription-first pricing, or verification
+  at the source — but assume leakage.
+- **No email or alerts.** "Instant alerts" is sold on the pricing page and not
+  built. Either build it or remove the claim before launch.
+- **Subscriptions don't renew.** Billed once per calendar month on plan change;
+  needs a scheduler or Stripe Billing.
+- **No dunning** for failed fee collection, and no rate limiting on login.
 
 ## Testing
 
@@ -167,11 +172,10 @@ Honest list of what is *not* built, roughly in the order it would matter:
 npm test
 ```
 
-- `money.test.js` — the split is exercised across every price from $1 to $200 in
-  7¢ steps, on every plan, with and without referrals, asserting the invariant
-  holds on each. Plus large amounts up to $100,000.
-- `ledger.test.js` — sales, referrals, plan upgrades, payouts and refunds
-  against a real throwaway database, checking balance integrity after each.
-- `http.test.js` — the full buy-and-download path, auth boundaries (a creator
-  cannot read another's product or the admin dashboard), declined cards, and
-  output escaping.
+- `money.test.js` — fees across every category and value, asserting every cent
+  is accounted for; caps; the never-charge rules; and the delay maths.
+- `match.test.js` — scoring, the minimum-value filter, the free-tier delay, the
+  missed report counting only what the delay actually cost, fee assessment,
+  collection, declines, and ledger balance after each.
+- `http.test.js` — the paywall (including the direct-URL bypass attempt),
+  multi-value form handling, auth boundaries, and output escaping.

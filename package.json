@@ -1,8 +1,8 @@
 {
-  "name": "ninety",
+  "name": "tipoff",
   "version": "0.1.0",
   "private": true,
-  "description": "Ninety - a creator marketplace. Creators keep 90%, the platform keeps the rest.",
+  "description": "Tipoff - opportunities you qualify for but never hear about, before the deadline.",
   "type": "module",
   "main": "src/server.js",
   "engines": {

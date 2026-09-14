@@ -1,112 +1,121 @@
 import { html } from '../lib/html.js';
 import { layout, statTile, money } from './layout.js';
-import { formatBps, PLANS } from '../money.js';
+import { CATEGORIES, formatBps, formatCompact, SUCCESS_FEES_ENABLED } from '../money.js';
 
 const KIND_LABELS = {
-  platform_fee: 'Take rate on sales',
-  subscription: 'Plan subscriptions',
-  payout_fee: 'Withdrawal fees',
-  refund_platform_fee: 'Refunded fees',
+  platform_revenue: 'Success & placement fees',
+  subscription: 'Subscriptions',
+  platform_revenue_reversed: 'Reversed fees',
 };
 
-export function adminPage({ user, stats, orders, integrity, flash, gatewayLabel, isLive }) {
+export function adminPage({ user, stats, fees, integrity, flash }) {
   const body = html`
   <section style="padding-top:28px">
     <div class="row between" style="margin-bottom:6px">
       <h1 style="margin:0">Platform</h1>
-      <span class="tag ${isLive ? 'live' : 'draft'}">
-        ${isLive ? `Live · ${gatewayLabel}` : 'Test mode · no real money'}
+      <span class="tag ${SUCCESS_FEES_ENABLED ? 'accent' : 'good'}">
+        ${SUCCESS_FEES_ENABLED ? 'Success fees on' : 'Subscriptions only'}
       </span>
     </div>
-    <p class="muted">What the business earned, and what it owes.</p>
+    <p class="muted">What the business earned, and what members earned to produce it.</p>
 
     <div class="grid cols-3" style="margin:20px 0">
-      ${statTile('Platform revenue', money(stats.revenueCents), 'All sources, net of refunds')}
-      ${statTile('GMV', money(stats.gmvCents), `${stats.orderCount} orders`)}
-      ${statTile('Effective take', formatBps(stats.effectiveTakeBps), 'Revenue ÷ GMV')}
-      ${statTile('MRR', money(stats.mrrCents), `${stats.payingCreatorCount} paying creators`)}
-      ${statTile('Creators', String(stats.creatorCount), `${stats.payingCreatorCount} on a paid plan`)}
-      ${statTile('Owed to creators', money(stats.owedToCreatorsCents), 'Unwithdrawn balances')}
+      ${statTile('Platform revenue', money(stats.revenueCents), 'Subscriptions + fees, net of reversals')}
+      ${statTile('MRR', money(stats.mrrCents), `${stats.payingMemberCount} paying members`)}
+      ${statTile('Free → paid', formatBps(stats.conversionBps), `of ${stats.memberCount} members`)}
+      ${statTile('Members collected', money(stats.memberRealizedCents), `${stats.winCount} wins`)}
+      ${statTile('Our share of that', formatBps(stats.shareOfMemberGainBps), 'Revenue ÷ member gains')}
+      ${statTile('Opportunities', String(stats.opportunityCount), 'In the catalogue')}
+      ${statTile('Uncollected', money(stats.uncollectedCents),
+        `${stats.uncollectedCount} member fee(s) owed but not charged`,
+        { alarm: stats.uncollectedCents > 0 })}
+      ${statTile('To invoice', money(stats.invoiceableCents),
+        `${stats.invoiceableCount} poster fee(s) awaiting an invoice`)}
     </div>
 
     <div class="grid cols-2">
       <div class="card">
-        <h2>Where the money comes from</h2>
+        <h2>Where revenue comes from</h2>
         ${stats.revenueByKind.length ? html`
         <table>
           <thead><tr><th>Source</th><th class="right">Count</th><th class="right">Revenue</th></tr></thead>
           <tbody>
-            ${stats.revenueByKind.map((row) => html`
+            ${stats.revenueByKind.map((r) => html`
             <tr>
-              <td>${KIND_LABELS[row.kind] ?? row.kind}</td>
-              <td class="right num muted">${row.n}</td>
-              <td class="right num"><strong>${money(row.total)}</strong></td>
+              <td>${KIND_LABELS[r.kind] ?? r.kind}</td>
+              <td class="right num muted">${r.n}</td>
+              <td class="right num"><strong>${money(r.total)}</strong></td>
             </tr>`)}
           </tbody>
-        </table>`
-        : html`<p class="muted" style="margin:0">No revenue yet.</p>`}
+        </table>` : html`<p class="muted" style="margin:0">No revenue yet.</p>`}
+
+        ${stats.revenueByCategory.length ? html`
+          <h3 style="margin-top:22px">By category</h3>
+          <table>
+            <thead><tr><th>Category</th><th class="right">Wins</th>
+              <th class="right">Members got</th><th class="right">We got</th></tr></thead>
+            <tbody>
+              ${stats.revenueByCategory.map((r) => html`
+              <tr>
+                <td>${CATEGORIES[r.category]?.label ?? r.category}</td>
+                <td class="right num muted">${r.n}</td>
+                <td class="right num muted">${formatCompact(r.realized)}</td>
+                <td class="right num"><strong>${money(r.total)}</strong></td>
+              </tr>`)}
+            </tbody>
+          </table>` : ''}
       </div>
 
       <div class="card">
         <h2>Ledger integrity</h2>
         <p class="muted small">
-          Every sale writes entries that must sum to zero. This check runs against
-          the live database each time you load this page.
+          Every fee writes entries that sum to zero, and so does the whole table.
+          Checked live against the database on each load.
         </p>
         ${integrity.balanced
-          ? html`<div class="flash ok" style="margin:0">
-              Balanced. Every cent is accounted for.
-            </div>`
+          ? html`<div class="flash ok" style="margin:0">Balanced. Every cent is accounted for.</div>`
           : html`<div class="flash err" style="margin:0">
               <strong>Out of balance by ${money(integrity.drift)}.</strong>
-              ${integrity.offendingOrders.length} order(s) affected:
-              ${integrity.offendingOrders.map((o) => o.order_id).join(', ')}
+              ${integrity.offendingFees.length} fee(s) affected.
             </div>`}
-        <div style="margin-top:14px">
-          <div class="muted small">Take rates in effect</div>
-          <table style="margin-top:6px">
-            <tbody>
-              ${Object.values(PLANS).map((p) => html`
-              <tr>
-                <td>${p.name}</td>
-                <td class="right num">${formatBps(p.takeRateBps)}</td>
-                <td class="right num muted">${p.monthlyCents ? money(p.monthlyCents) + '/mo' : '—'}</td>
-              </tr>`)}
-            </tbody>
-          </table>
-        </div>
+
+        <h3 style="margin-top:22px">Fees we chose not to charge</h3>
+        <p class="muted small" style="margin:0">
+          ${stats.waivedCount} wins worth ${formatCompact(stats.waivedRealizedCents)} went through
+          with no fee — benefits and rebates, which are free by policy.
+        </p>
       </div>
     </div>
 
     <div class="card" style="margin-top:20px">
-      <h2>Recent orders</h2>
-      ${orders.length ? html`
+      <h2>Recent outcomes</h2>
+      ${fees.length ? html`
       <table>
         <thead><tr>
-          <th>Product</th><th>Creator</th><th class="right">Gross</th>
-          <th class="right">Our cut</th><th>Status</th><th class="right"></th>
+          <th>Opportunity</th><th>Member</th><th class="right">They got</th>
+          <th class="right">Our fee</th><th>Payer</th><th class="right"></th>
         </tr></thead>
         <tbody>
-          ${orders.map((o) => html`
-          <tr style="${o.status === 'refunded' ? 'opacity:.5' : ''}">
-            <td>${o.title}</td>
-            <td class="muted small">${o.creator_name}</td>
-            <td class="right num">${money(o.gross_cents)}</td>
-            <td class="right num"><strong>${money(o.platform_net_cents)}</strong></td>
-            <td>${o.status === 'refunded'
-                  ? html`<span class="tag">refunded</span>`
-                  : html`<span class="tag live">paid</span>`}</td>
+          ${fees.map((f) => html`
+          <tr style="${f.status === 'reversed' ? 'opacity:.5' : ''}">
+            <td>${f.title}<div class="muted small">${CATEGORIES[f.category]?.label}</div></td>
+            <td class="muted small">${f.member_name}</td>
+            <td class="right num">${money(f.realized_cents)}</td>
+            <td class="right num">
+              ${f.fee_cents ? html`<strong>${money(f.platform_net_cents)}</strong>`
+                : html`<span class="tag good">waived</span>`}
+            </td>
+            <td class="small muted">${f.fee_cents ? f.payer : (f.waived_reason ?? '')}</td>
             <td class="right">
-              ${o.status === 'paid' ? html`
-              <form method="post" action="/admin/orders/${o.id}/refund" style="margin:0"
-                    onsubmit="return confirm('Refund this order? The creator\\'s balance is reduced.')">
-                <button class="btn danger sm" type="submit">Refund</button>
+              ${f.status === 'charged' && f.fee_cents > 0 ? html`
+              <form method="post" action="/admin/fees/${f.id}/reverse" style="margin:0"
+                    onsubmit="return confirm('Reverse this fee?')">
+                <button class="btn danger sm" type="submit">Reverse</button>
               </form>` : ''}
             </td>
           </tr>`)}
         </tbody>
-      </table>`
-      : html`<p class="muted" style="margin:0">No orders yet.</p>`}
+      </table>` : html`<p class="muted" style="margin:0">No outcomes recorded yet.</p>`}
     </div>
   </section>`;
 

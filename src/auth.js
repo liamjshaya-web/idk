@@ -4,7 +4,7 @@ import { shortId, token } from './lib/ids.js';
 
 const SCRYPT_KEYLEN = 64;
 const SESSION_DAYS = 30;
-export const SESSION_COOKIE = 'ninety_session';
+export const SESSION_COOKIE = 'tipoff_session';
 
 export function hashPassword(password) {
   const salt = randomBytes(16).toString('hex');
@@ -39,7 +39,7 @@ export function validateSignup({ email, password, name }) {
   return errors;
 }
 
-export function createUser({ email, password, name, role = 'creator', referralCode = null }) {
+export function createUser({ email, password, name, role = 'member', referralCode = null }) {
   const normalizedEmail = String(email).trim().toLowerCase();
   if (get('SELECT id FROM users WHERE email = ?', normalizedEmail)) {
     throw new Error('That email already has an account.');
