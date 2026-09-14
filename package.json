@@ -1,0 +1,17 @@
+{
+  "name": "ninety",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Ninety - a creator marketplace. Creators keep 90%, the platform keeps the rest.",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "seed": "node scripts/seed.js",
+    "test": "node --test \"test/*.test.js\""
+  }
+}
